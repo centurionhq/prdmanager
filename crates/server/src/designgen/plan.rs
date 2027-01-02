@@ -27,13 +27,15 @@ const MAX_MENU_ITEMS: usize = 20;
 const MAX_STATES: usize = 30;
 const MAX_ASSUMPTIONS: usize = 40;
 const PLAN_ITERATIONS: u32 = 4;
+/// Under the column's 262144 bytes, which Postgres counts with its own spaces.
+const MAX_STORED_BYTES: usize = 200_000;
 
 const PLAN_NOTE: &str = "Plan this design before anything is written: call save_design_plan once and write no files. Do not load a skill now; say which one fits in \"skill\".
 - screens: only the screens this request asks to make or remake, one entry each: path (ending in .html; a new design starts at index.html), title, content (everything that goes on it, from the brief and the document) and menu (false for a screen without the menu, such as a sign in).
 - menu and header: only when the request asks for navigation or a header the screens share; otherwise leave them out. The server draws the menu as <nav class=\"cn-menu\"> with one link for each entry and puts the header inside <header class=\"cn-header\">, where {{title}} stands for each screen's title: style both in css.
 - states: the names of the states the screens show, one name for each state.
 - css: a short stylesheet for what the screens share, using the design system's tokens.
-- assumptions: what you supposed because neither the brief nor the document says it.";
+- assumptions: what you supposed because neither the brief nor the document says it. Invent no option, field, language or rule: when a screen would need one, leave it out and list it here.";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Screen {
@@ -68,6 +70,9 @@ pub(super) struct Contract {
 pub(super) struct Plan {
     #[serde(default)]
     pub skill: Option<String>,
+    /// The paths of the menu entries this plan added to the contract.
+    #[serde(default)]
+    pub added: Vec<String>,
     #[serde(flatten)]
     pub contract: Contract,
 }
@@ -107,6 +112,29 @@ impl Contract {
         if self.css.is_empty() {
             self.css.clone_from(&more.css);
         }
+    }
+
+    /// The contract as it is kept with the design: without what goes on each screen, which only the job's
+    /// plan needs, and small enough for its column.
+    pub(super) fn stored(&self) -> Self {
+        let mut kept = self.clone();
+        for screen in &mut kept.screens {
+            screen.content.clear();
+        }
+        let too_big = |contract: &Self| {
+            serde_json::to_string(contract).is_ok_and(|json| json.len() > MAX_STORED_BYTES)
+        };
+        if too_big(&kept) {
+            kept.assumptions.clear();
+        }
+        if too_big(&kept) {
+            kept.css.clear();
+        }
+        if too_big(&kept) {
+            kept.header.clear();
+        }
+        while too_big(&kept) && (kept.screens.pop().is_some() || kept.states.pop().is_some()) {}
+        kept
     }
 
     /// The contract as the designer reads it: data, since it came out of a request and a document.
@@ -211,6 +239,9 @@ impl<L: prdm_agent::Llm> Run<L> {
     async fn plan_messages(&self) -> Result<Vec<Message>, JobError> {
         let files: Vec<String> = self.files().await?.into_keys().collect();
         let mut ask = format!("{}\n\n{PLAN_NOTE}", self.ask);
+        if let Some(section) = &self.document_section {
+            ask = format!("{ask}\n\n{section}");
+        }
         if !files.is_empty() {
             ask = format!(
                 "{ask}\n\nThe design already has these files:\n{}",
@@ -286,7 +317,8 @@ impl<L: prdm_agent::Llm> Run<L> {
         budget: u64,
     ) -> Result<(u64, Option<JobError>), JobError> {
         self.phase = "plan";
-        self.report(1, "Planificando las pantallas").await;
+        self.report(1, "planning", "Planificando las pantallas")
+            .await;
         let mut charged = 0;
         for attempt in 0..2 {
             self.attempt = attempt;
@@ -311,8 +343,11 @@ impl<L: prdm_agent::Llm> Run<L> {
         Ok((charged, Some(JobError::new("llm_error", true))))
     }
 
-    async fn keep_plan(&mut self, plan: Plan) -> Result<(), JobError> {
+    async fn keep_plan(&mut self, mut plan: Plan) -> Result<(), JobError> {
+        let had: Vec<String> = self.contract.menu.iter().map(|i| i.path.clone()).collect();
         self.contract.extend(&plan.contract);
+        plan.added = self.contract.menu.iter().map(|i| i.path.clone()).collect();
+        plan.added.retain(|path| !had.contains(path));
         self.save_contract().await?;
         let mut event = serde_json::to_value(&plan).unwrap_or_default();
         event["type"] = PLAN_EVENT.into();
@@ -354,6 +389,25 @@ mod tests {
         assert_eq!(kept.states, ["Vence pronto", "Vencido"]);
         assert_eq!((kept.header.as_str(), kept.css.as_str()), ("Acme", ".a{}"));
         assert!(Contract::default().for_model().is_none());
+    }
+
+    #[test]
+    fn what_is_stored_fits_the_column_without_the_screens_content() {
+        let mut contract = Contract {
+            screens: (0..60).map(|n| screen(&format!("{n}.html"), "A")).collect(),
+            css: ".a{}".into(),
+            ..Contract::default()
+        };
+        for screen in &mut contract.screens {
+            screen.content = "x".repeat(10_000);
+        }
+        let stored = contract.stored();
+        assert!(stored.screens.iter().all(|s| s.content.is_empty()));
+        assert_eq!((stored.screens.len(), stored.css.as_str()), (60, ".a{}"));
+        contract.css = "é".repeat(200_000);
+        let stored = contract.stored();
+        assert!(serde_json::to_string(&stored).unwrap().len() <= MAX_STORED_BYTES);
+        assert_eq!(stored.screens.len(), 60);
     }
 
     #[test]

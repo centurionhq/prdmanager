@@ -10,8 +10,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
+    job_written::{self, State},
     requests,
     routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
+    DesignError,
 };
 use crate::{
     designs::{is_uuid, iso},
@@ -51,21 +53,57 @@ pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
         "queuePosition": position, "errorCode": job.error_code, "createdAt": iso(job.created_at),
         "startedAt": job.started_at.map(iso), "finishedAt": job.finished_at.map(iso),
     });
-    if job.status == "running" {
+    let finished = matches!(job.status.as_str(), "succeeded" | "failed" | "cancelled");
+    if job.status == "running" || matches!(job.status.as_str(), "failed" | "cancelled") {
         let event = queue(call).latest_event_of_type(job.id, "progress").await?;
+        // Of a job that stopped, only how far a planned one got.
+        let event = event.filter(|event| !finished || event["screens"].is_u64());
         if let Some(progress) = event.as_ref().and_then(progress) {
             answer["progress"] = progress;
         }
     }
+    let pool = call.state.pool();
+    if job.status == "running" || finished {
+        if let Some((used, budget)) = job_written::usage(pool, &call.access.org_id, job.id).await? {
+            answer["usage"] = json!({ "used": used, "budget": budget });
+        }
+    }
+    let org = &call.access.org_id;
+    if job.status == "cancelled" {
+        let (state, left) = job_written::state(pool, org, job).await?;
+        answer["written"] = state.as_str().into();
+        answer["saved"] = left.screens.into();
+    } else if finished {
+        answer["saved"] = job_written::left(pool, org, job).await?.screens.into();
+    }
+    answer["designIsNew"] = job_written::design_is_new(pool, org, job).await?.into();
     Ok(answer)
 }
+
+const PHASES: [&str; 5] = ["planning", "screen", "checking", "critique", "change"];
 
 /// `progressSchema`: what a running job last said of how far it is.
 fn progress(event: &Value) -> Option<Value> {
     let step = event["step"].as_u64()?;
     let total = event["total"].as_u64().filter(|total| *total > 0)?;
     let label = requests::text(&event["label"], 0, 200)?;
-    Some(json!({ "step": step, "total": total, "label": label }))
+    let mut answer = json!({ "step": step, "total": total, "label": label });
+    // A phase the client does not know would break its reading of the whole list.
+    if let Some(phase) = PHASES.iter().find(|phase| event["phase"] == **phase) {
+        answer["phase"] = (*phase).into();
+    }
+    for key in ["screen", "screens"] {
+        if let Some(number) = event[key].as_u64().filter(|number| *number > 0) {
+            answer[key] = number.into();
+        }
+    }
+    if let Some(file) = requests::text(&event["file"], 1, 200) {
+        answer["file"] = file.into();
+    }
+    if event["cut"] == true {
+        answer["cut"] = true.into();
+    }
+    Some(answer)
 }
 
 const LIMIT_REACHED: &str = "this organization has used its daily design jobs";
@@ -208,6 +246,48 @@ pub(super) async fn retry(call: &Call) -> Result<Answer, Stop> {
     ok(json!({ "job": enqueue(call, job.design_id, job.request).await? }))
 }
 
+const NOT_CANCELLED: &str = "only what a cancelled job wrote can be kept or discarded";
+const NO_DISCARD: &str = "what this job wrote can no longer be discarded";
+const NO_KEEP: &str = "there is nothing of this job to keep";
+
+/// Keeps or discards what a cancelled job wrote. The same permissions as cancelling it, and the one to
+/// write the design.
+pub(super) async fn written(call: &Call) -> Result<Answer, Stop> {
+    let job = find(call, Action::UseAgent).await?;
+    call.require(Action::EditDocument)?;
+    let body = call.body()?;
+    let action = requests::object(&body, &["action"], &[])
+        .and_then(|body| body["action"].as_str())
+        .filter(|action| ["keep", "discard"].contains(action))
+        .ok_or_else(invalid_request)?;
+    if job.status != "cancelled" {
+        return Err(ApiError::conflict(NOT_CANCELLED).into());
+    }
+    let (pool, org) = (call.state.pool(), &call.access.org_id);
+    let (state, left) = job_written::state(pool, org, &job).await?;
+    match (action, state) {
+        ("keep", State::Kept) | ("discard", State::Discarded) => {}
+        ("keep", State::Undecided | State::KeepOnly) => {
+            job_written::record(pool, org, job.id, action).await?;
+        }
+        ("discard", State::Undecided) => {
+            let span = left.span.ok_or_else(|| ApiError::conflict(NO_DISCARD))?;
+            let user = &call.access.user_id;
+            job_written::discard(&call.store(), pool, org, &job, span, user)
+                .await
+                // Locked or changed since it was looked at: it is the same answer.
+                .map_err(|error| match error {
+                    DesignError::Database(error) => Stop::from(error),
+                    DesignError::Refused(..) => ApiError::conflict(NO_DISCARD).into(),
+                })?;
+            job_written::record(pool, org, job.id, action).await?;
+        }
+        ("keep", _) => return Err(ApiError::conflict(NO_KEEP).into()),
+        _ => return Err(ApiError::conflict(NO_DISCARD).into()),
+    }
+    ok(json!({ "job": view(call, &job).await? }))
+}
+
 const NO_MODEL: &str =
     "La generación de diseños no está disponible: este servidor no tiene un modelo configurado.";
 
@@ -256,4 +336,25 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
             "screens": call.env.screens_left(created, design),
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_says_only_phases_the_client_knows() {
+        let said = json!({
+            "type": "progress", "step": 2, "total": 3, "label": "x", "phase": "screen",
+            "screen": 1, "screens": 2, "file": "index.html", "cut": true,
+        });
+        let mut expected = said.clone();
+        expected.as_object_mut().unwrap().remove("type");
+        assert_eq!(progress(&said), Some(expected));
+        let other = json!({ "step": 1, "total": 3, "label": "x", "phase": "write" });
+        assert_eq!(
+            progress(&other),
+            Some(json!({ "step": 1, "total": 3, "label": "x" }))
+        );
+    }
 }

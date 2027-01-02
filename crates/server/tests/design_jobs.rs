@@ -267,6 +267,15 @@ async fn the_life_of_design_jobs() {
     let of = |kind: &str| events.iter().filter(|e| e["type"] == kind).count();
     assert_eq!(of("usage"), 6, "{events:?}");
     assert!(of("checkpoint") > 0 && of("progress") > 0, "{events:?}");
+    let said: Vec<&Value> = events.iter().filter(|e| e["type"] == "progress").collect();
+    let writing = said.iter().find(|e| e["phase"] == "screen").unwrap();
+    assert_eq!(
+        (&writing["screen"], &writing["screens"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(writing["file"], "index.html");
+    let budget = events.iter().find(|e| e["type"] == "job_budget").unwrap();
+    assert_eq!(budget["budget"], 400_000);
     let critique = events.iter().find(|e| e["type"] == "critique").unwrap();
     assert_eq!(critique["passed"], true);
     assert!(llm.asked.lock().unwrap()[1].contains("design_contract"));
@@ -334,6 +343,8 @@ async fn the_life_of_design_jobs() {
     let code = queue.find(short.id).await.unwrap().unwrap().error_code;
     // Planned at high effort; the plan is asked again without reasoning.
     assert_eq!(code.as_deref(), Some("output_cut_twice"));
+    let told = events.iter().find(|e| e["cut"] == true).unwrap();
+    assert_eq!(told["label"], "Planificando las pantallas");
     assert_eq!(
         *llm.efforts.lock().unwrap(),
         [Some(ReasoningEffort::High), Some(ReasoningEffort::None)]
@@ -497,4 +508,252 @@ async fn the_life_of_design_jobs() {
     assert!(events.iter().all(|e| e["type"] != "critique"), "{events:?}");
     let settled = events.iter().find(|e| e["type"] == "comments").unwrap();
     assert_eq!(settled["resolved"], json!([comment]), "{events:?}");
+}
+
+fn plans_screens(paths: &[&str]) -> Vec<LlmEvent> {
+    let screens: Vec<Value> = paths
+        .iter()
+        .map(|path| json!({ "path": path, "title": path, "content": "La lista" }))
+        .collect();
+    calls(
+        "save_design_plan",
+        &json!({ "skill": "dashboard", "screens": screens }),
+    )
+}
+
+fn writes(path: &str) -> Vec<LlmEvent> {
+    calls(
+        "create_design_file",
+        &json!({ "path": path, "content": PAGE }),
+    )
+}
+
+/// A new design with these screens.
+async fn made(pool: &PgPool, queue: &Queue, paths: &[&str]) -> Job {
+    let job = queued(queue, json!({ "brief": "Screens" })).await;
+    let mut answers = vec![plans_screens(paths)];
+    for path in paths {
+        answers.extend([writes(path), says("done")]);
+    }
+    answers.push(says(VERDICT));
+    let (status, events) = run(pool, queue, job.id, &scripted(answers), None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    job
+}
+
+async fn again(queue: &Queue, design: Uuid) -> Job {
+    let add = NewJob::new(design, json!({ "brief": "Make the screens again" }), "u");
+    queue.create(&add, &limit()).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn screens_remade_have_to_be_written() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let first = made(&pool, &queue, &["index.html", "detail.html"]).await;
+
+    // A screen that was there is not done because the model says so.
+    let job = again(&queue, first.design_id).await;
+    let llm = scripted(vec![
+        plans_screens(&["index.html"]),
+        says("done"),
+        says("done"),
+        says("done"),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(job.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("no_changes"));
+    assert!(events.iter().all(|e| e["type"] != "screen_done"));
+
+    // Remaking two screens, the second fails for good: the old one is no reason to deliver.
+    let job = again(&queue, first.design_id).await;
+    let patched = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": "abiertos", "replacement": "nuevos" }),
+    );
+    let mut answers = vec![
+        plans_screens(&["index.html", "detail.html"]),
+        patched,
+        says("done"),
+    ];
+    answers.extend((0..6).map(|_| fails()));
+    answers.push(says(VERDICT));
+    let (status, events) = run(&pool, &queue, job.id, &scripted(answers), None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(job.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("llm_error"));
+}
+
+/// A process that died holding its reservation: the attempt that takes over gives it back.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_dead_attempt_does_not_keep_the_quota() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let limits = quotas::Limits::default();
+    let today = quotas::today();
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = json!({ "type": "reservation", "day": today.to_string(), "tokens": 400_000 });
+    queue.append_event(job.id, &held).await.unwrap();
+    let spent = json!({ "type": "usage", "totalTokens": 500 });
+    queue.append_event(job.id, &spent).await.unwrap();
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let (_, design) = quotas::usage(&pool, "o1", today).await.unwrap();
+    assert_eq!(design, 500 + 5 * 110);
+}
+
+/// A request to rename a menu entry stays renamed, here and on the screens it did not write.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_change_renames_what_the_screens_share() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "Two screens" })).await;
+    let plan = calls(
+        "save_design_plan",
+        &json!({
+            "skill": "dashboard",
+            "menu": [
+                { "label": "Lista", "path": "index.html" },
+                { "label": "Detalle", "path": "detail.html" },
+            ],
+            "screens": [
+                { "path": "index.html", "title": "Lista", "content": "La lista" },
+                { "path": "detail.html", "title": "Detalle", "content": "El detalle" },
+            ],
+        }),
+    );
+    let framed = PAGE.replace("<main>", "<!-- cn:menu --><main>");
+    let screen = |path: &str| {
+        calls(
+            "create_design_file",
+            &json!({ "path": path, "content": framed }),
+        )
+    };
+    let llm = scripted(vec![
+        plan,
+        screen("index.html"),
+        says("done"),
+        screen("detail.html"),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+
+    let ask = json!({ "brief": "Renombrá Detalle a Ficha en el menú", "change": true });
+    let add = NewJob::new(job.design_id, ask, "u");
+    let change = queue.create(&add, &limit()).await.unwrap().unwrap();
+    let patch = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": ">Detalle</a>", "replacement": ">Ficha</a>" }),
+    );
+    let llm = scripted(vec![patch, says("done")]);
+    let (status, events) = run(&pool, &queue, change.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let contract = contract(&pool, job.design_id).await;
+    assert_eq!(contract["menu"][1]["label"], "Ficha");
+    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));
+    for path in ["index.html", "detail.html"] {
+        let saved = store.read_file(job.design_id, path).await.unwrap().unwrap();
+        assert!(saved.content.contains(">Ficha</a>"), "{}", saved.content);
+    }
+}
+
+/// A screen wider than a phone goes back to the designer, or is said to be unchecked without a browser.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_screen_wider_than_a_phone_is_not_passed_over() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let brief = json!({ "brief": "A list of orders" });
+    let job = queued(&queue, brief).await;
+    let wide = PAGE.replace("<main>", "<main style=\"width:900px\">");
+    let mut answers = vec![plans(), loads(), creates(&wide)];
+    // With a browser it is asked again as a screen and again as a design; without, never.
+    answers.extend((0..6).map(|_| says("done")));
+    answers.push(says(VERDICT));
+    let llm = scripted(answers);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    let asked = llm.asked.lock().unwrap().join("");
+    let warnings = events.iter().find(|e| e["type"] == "warnings");
+    let warnings = warnings.map_or_else(String::new, ToString::to_string);
+    if warnings.contains("narrow_unchecked") {
+        assert!(!asked.contains("design_narrow"));
+    } else {
+        assert!(asked.contains("design_narrow"), "{status} {events:?}");
+        assert!(warnings.contains("narrow_overflow"), "{events:?}");
+    }
+}
+
+/// The plan, the screen and the review read the section of the document the design illustrates.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn the_document_section_reaches_the_plan_and_the_review() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let doc = yrs::Doc::new();
+    let text = doc.get_or_insert_text("body");
+    yrs::Text::insert(
+        &text,
+        &mut yrs::Transact::transact_mut(&doc),
+        0,
+        "## Pantallas\nSolo dos idiomas\n## Otra\nNada",
+    );
+    let state = yrs::ReadTxn::encode_state_as_update_v1(
+        &yrs::Transact::transact(&doc),
+        &yrs::StateVector::default(),
+    );
+    let document: Uuid = sqlx::query_scalar(
+        "INSERT INTO documents (org_id, project_id, doc_id, kind, title, source_path, origin, working_state) \
+         VALUES ('o1', '00000000-0000-0000-0000-000000000001', 'PRD-001', 'PRD', 'T', 'docs/PRD-001.md', 'collab', $1) \
+         RETURNING id",
+    )
+    .bind(state)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE design_projects SET document_id = $2, section_anchor = 'pantallas' WHERE id = $1",
+    )
+    .bind(job.design_id)
+    .bind(document)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let asked = llm.asked.lock().unwrap().clone();
+    for call in [0, 1, 4] {
+        assert!(asked[call].contains("Solo dos idiomas"), "{}", asked[call]);
+        assert!(!asked[call].contains("## Otra"), "{}", asked[call]);
+    }
 }

@@ -7,8 +7,10 @@ use prdm_agent::{fence_untrusted, Llm};
 
 use super::{
     data,
+    frame::renamed_entry,
     job::{internal, with_contract},
     plan::Screen,
+    renames::after_change,
     run::Run,
 };
 use crate::jobs::JobError;
@@ -63,6 +65,9 @@ impl<L: Llm> Run<L> {
                 &files.keys().cloned().collect::<Vec<_>>().join("\n")
             )
         );
+        if let Some(section) = &self.document_section {
+            ask = format!("{ask}\n\n{section}");
+        }
         let about = affected(
             &files,
             &self.tools.request,
@@ -81,6 +86,44 @@ impl<L: Llm> Run<L> {
         Ok(ask)
     }
 
+    /// Keeps what a delivered change renamed: in the contract, and in the menu of the other screens.
+    pub(super) async fn keep_renames(&mut self, base: i32) -> Result<(), JobError> {
+        let Some((paths, before)) = self.touched(base).await? else {
+            return Ok(());
+        };
+        let files = self.files().await?;
+        let next = after_change(&self.contract, &self.ask, &before, &files, &paths);
+        if next == self.contract {
+            return Ok(());
+        }
+        let renames: Vec<(String, Option<String>)> = self
+            .contract
+            .menu
+            .iter()
+            .filter_map(|old| {
+                let new = next.menu.iter().find(|item| item.path == old.path);
+                let label = new.map(|item| item.label.clone());
+                (label.as_ref() != Some(&old.label)).then(|| (old.label.clone(), label))
+            })
+            .collect();
+        self.contract = next;
+        self.save_contract().await?;
+        self.tools
+            .patch_menus(self.tools.design, &files, |_, block| {
+                renames.iter().fold(block.to_owned(), |block, (old, new)| {
+                    renamed_entry(&block, old, new.as_deref())
+                })
+            })
+            .await
+            .map_err(internal)
+    }
+
+    /// Whether this job, over all its attempts, changed `path`.
+    pub(super) async fn wrote(&self, path: &str, base: i32) -> Result<bool, JobError> {
+        let touched = self.touched(base).await?;
+        Ok(touched.is_some_and(|(paths, _)| paths.contains(path)))
+    }
+
     /// What this job changed, and the files as they were before it: since its first write, or `base` if it
     /// has written nothing. `None` when there is nothing to compare with.
     pub(super) async fn touched(
@@ -94,12 +137,14 @@ impl<L: Llm> Run<L> {
             .map(|r| r.number - 1)
             .min()
             .unwrap_or(base);
-        let Some(before) = revisions.iter().find(|r| r.number == since) else {
-            return Ok(None);
+        // A new design has no revision before its first: there were no files.
+        let before = match revisions.iter().find(|r| r.number == since) {
+            Some(before) => data::files_of(self.pool(), self.org(), self.tools.design, before)
+                .await
+                .map_err(internal)?,
+            None if since == 0 => BTreeMap::new(),
+            None => return Ok(None),
         };
-        let before = data::files_of(self.pool(), self.org(), self.tools.design, before)
-            .await
-            .map_err(internal)?;
         let paths = self
             .files()
             .await?

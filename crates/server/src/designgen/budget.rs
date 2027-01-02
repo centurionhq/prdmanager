@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use chrono::NaiveDate;
 use prdm_agent::Llm;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{job::failure, run::Run};
 use crate::{
@@ -16,6 +16,11 @@ use crate::{
 
 pub(super) const BUDGET_EVENT: &str = "budget";
 pub(super) const PLAN_FIT_EVENT: &str = "plan_fit";
+/// What the job holds of the day's quota, stored so that an attempt that takes over from a dead process
+/// can give it back. Zero tokens once it was settled.
+pub(super) const RESERVATION_EVENT: &str = "reservation";
+/// What the job may spend over all its attempts, for who follows it (`design/job_written.rs`).
+const TOTAL_EVENT: &str = "job_budget";
 
 /// The closing margins of a budget of one unit: a new screen or a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +45,31 @@ impl Margins {
             wrap_up_below: headroom + unit * 3 / 40,
             min_revision: headroom + headroom / 4,
             closing_overrun: headroom + headroom.min(16_000),
+        }
+    }
+}
+
+/// What an attempt that never settled left reserved, and what it spent of it.
+#[derive(Debug, Default)]
+pub(super) struct Unsettled {
+    held: Option<(NaiveDate, u64)>,
+    spent: u64,
+}
+
+impl Unsettled {
+    /// Follows the stored events of a job, in order.
+    pub(super) fn read(&mut self, event: &Value) {
+        match event["type"].as_str() {
+            Some("usage") => self.spent += event["totalTokens"].as_u64().unwrap_or(0),
+            Some(RESERVATION_EVENT) => {
+                let tokens = event["tokens"].as_u64().filter(|tokens| *tokens > 0);
+                let day = event["day"].as_str().and_then(|day| day.parse().ok());
+                self.held = day.zip(tokens);
+                if self.held.is_none() {
+                    self.spent = 0;
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -74,8 +104,35 @@ impl<L: Llm> Run<L> {
         .is_ok();
         if taken {
             self.reservation.tokens += tokens;
+            self.store_reservation(self.reservation.tokens).await?;
         }
         Ok(taken)
+    }
+
+    async fn store_reservation(&self, tokens: u64) -> Result<(), JobError> {
+        let day = self.reservation.day.to_string();
+        self.emit(&json!({ "type": RESERVATION_EVENT, "day": day, "tokens": tokens }))
+            .await
+    }
+
+    /// Settles what a dead process left reserved: what it spent stays spent, the rest is free again.
+    pub(super) async fn release(&self, left: Unsettled) -> Result<(), JobError> {
+        let Some((day, tokens)) = left.held else {
+            return Ok(());
+        };
+        // Said first: failing in between keeps it reserved rather than giving it back twice.
+        self.store_reservation(0).await?;
+        quotas::reconcile(
+            self.pool(),
+            self.org(),
+            signed(tokens),
+            signed(left.spent),
+            day,
+            Bucket::Design,
+            Breakdown::default(),
+        )
+        .await
+        .map_err(super::job::internal)
     }
 
     /// Before anything is asked of the model: one unit of budget has to be in today's quota. What earlier
@@ -99,12 +156,13 @@ impl<L: Llm> Run<L> {
             // It comes back tomorrow: there is nothing to retry now.
             return Err(failure("quota_exhausted"));
         }
-        self.set_total(prior + self.reservation.tokens);
-        Ok(())
+        self.set_total(prior + self.reservation.tokens).await
     }
 
-    fn set_total(&self, total: u64) {
+    async fn set_total(&self, total: u64) -> Result<(), JobError> {
         self.llm.total.store(total, Ordering::Relaxed);
+        self.emit(&json!({ "type": TOTAL_EVENT, "budget": total }))
+            .await
     }
 
     /// Widens the reservation once the plan says how many screens there are, and says how many of them it
@@ -123,7 +181,7 @@ impl<L: Llm> Run<L> {
             }
             fit -= 1;
         }
-        self.set_total(prior + self.reservation.tokens);
+        self.set_total(prior + self.reservation.tokens).await?;
         if fit < of {
             self.emit(&json!({ "type": PLAN_FIT_EVENT, "screens": of, "fit": fit }))
                 .await?;
@@ -145,6 +203,7 @@ impl<L: Llm> Run<L> {
             breakdown.cache_miss += count(usage.cache_miss_tokens);
             breakdown.reasoning += count(usage.reasoning_tokens);
         }
+        self.store_reservation(0).await?;
         quotas::reconcile(
             self.pool(),
             self.org(),

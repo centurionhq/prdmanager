@@ -84,11 +84,15 @@ impl<L: Llm> Run<L> {
         let drawn = shots.len();
         let mut spent = 0;
         let phases = self.llm.shared.options.phases;
+        let section = self.document_section.clone().unwrap_or_default();
         loop {
             let shown = shots.len();
             let input = SubTurn {
                 system: review::system(shown > 0),
-                prompt: review::prompt(&files, &contrast, &self.rules, &self.about, &shots),
+                prompt: format!(
+                    "{}\n\n{section}",
+                    review::prompt(&files, &contrast, &self.rules, &self.about, &shots)
+                ),
                 images: shots.drain(..).map(|shot| shot.image).collect(),
                 max_tokens: max_tokens.saturating_sub(spent),
                 max_iterations: 1,
@@ -164,7 +168,13 @@ impl<L: Llm> Run<L> {
         let mut restored = HashSet::new();
         let mut rounds: Vec<review::Round> = Vec::new();
         let mut screens = 0;
-        self.report(3, "Revisando el diseño").await;
+        self.llm
+            .say(|progress| {
+                progress.screen = None;
+                progress.file = None;
+                progress.at(3, "critique", "Revisando el diseño");
+            })
+            .await;
         self.phase = "critique";
         let stopped_by = loop {
             if rounds.len() >= config.max_rounds {
@@ -219,8 +229,8 @@ impl<L: Llm> Run<L> {
             let Some(budget) = budget else {
                 break "no_revision";
             };
-            self.emit(&json!({ "type": "progress", "step": STEPS, "total": STEPS, "label": "Corrigiendo lo observado" }))
-                .await?;
+            self.report(STEPS, "critique", "Corrigiendo lo observado")
+                .await;
             self.messages.push(Message::user(told));
             self.phase = "patch";
             let outcome = self
@@ -248,8 +258,7 @@ impl<L: Llm> Run<L> {
                 findings = outcome.findings;
             }
             versions.push((revision, findings.clone()));
-            self.emit(&json!({ "type": "progress", "step": STEPS, "total": STEPS, "label": "Revisando el diseño" }))
-                .await?;
+            self.report(STEPS, "critique", "Revisando el diseño").await;
         };
         if !self.signal.aborted() {
             let verdict = Verdicts {

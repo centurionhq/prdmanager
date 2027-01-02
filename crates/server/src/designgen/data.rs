@@ -91,20 +91,25 @@ pub(crate) async fn revisions(
     .await
 }
 
-/// Saves what the screens share with the design.
+/// Saves what the screens share with the design, and gives back what it had.
 pub(crate) async fn save_contract(
     pool: &PgPool,
     org: &str,
     design: Uuid,
     contract: &Value,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Option<Value>> {
     let mut tx = tenant(pool, org).await?;
-    sqlx::query("UPDATE design_projects SET contract = $2 WHERE id = $1")
-        .bind(design)
-        .bind(contract)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await
+    let before: Option<Value> = sqlx::query_scalar(
+        "UPDATE design_projects d SET contract = $2 \
+         FROM (SELECT id, contract FROM design_projects WHERE id = $1 FOR UPDATE) old \
+         WHERE d.id = old.id RETURNING old.contract",
+    )
+    .bind(design)
+    .bind(contract)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(before)
 }
 
 pub(crate) async fn current_revision(pool: &PgPool, org: &str, design: Uuid) -> sqlx::Result<i32> {

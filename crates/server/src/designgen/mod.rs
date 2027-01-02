@@ -3,17 +3,21 @@
 
 mod budget;
 mod change;
+mod check;
 pub mod content;
 mod critique;
 mod data;
 mod frame;
 mod job;
 mod model;
+mod narrow;
 mod plan;
 pub mod prompt;
+mod renames;
 mod review;
 mod run;
 mod screens;
+mod section;
 mod tools;
 pub(crate) use tools::code;
 

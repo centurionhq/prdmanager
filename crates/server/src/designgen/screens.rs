@@ -118,6 +118,7 @@ impl<L: Llm> Run<L> {
         let screens = self.planned_screens().to_vec();
         let of = screens.len();
         let fit = self.fit_screens().await?;
+        self.llm.say(|progress| progress.screens = Some(of)).await;
         for (at, screen) in screens.into_iter().enumerate().take(fit) {
             if self.done.contains(&at) {
                 continue;
@@ -129,7 +130,13 @@ impl<L: Llm> Run<L> {
             }
             let ask = self.screen_ask(at, &screen);
             self.open_segment(Some(at), ask);
-            self.report(2, &format!("Escribiendo {}", screen.path))
+            let label = format!("Escribiendo {}", screen.path);
+            self.llm
+                .say(|progress| {
+                    progress.screen = Some(at + 1);
+                    progress.file = Some(screen.path.clone());
+                    progress.at(2, "screen", &label);
+                })
                 .await;
             let path = screen.path.clone();
             let made = self
@@ -143,6 +150,10 @@ impl<L: Llm> Run<L> {
             if fatal.is_some() || self.signal.aborted() {
                 return Ok(Outcome::new(charged, fatal, Vec::new()));
             }
+            if !self.wrote(&path, base).await? {
+                let failed = Some(failure("no_changes"));
+                return Ok(Outcome::new(charged, failed, Vec::new()));
+            }
             self.emit(&json!({ "type": SCREEN_DONE_EVENT, "screen": at + 1, "screens": of, "path": path }))
                 .await?;
             self.done.insert(at);
@@ -153,17 +164,31 @@ impl<L: Llm> Run<L> {
         }
         // The screens written before this job get the entries it added to the menu.
         let files = self.files().await?;
+        let mut added = self.contract.menu.clone();
+        added.retain(|item| {
+            self.plan
+                .as_ref()
+                .is_some_and(|plan| plan.added.contains(&item.path))
+        });
         self.tools
-            .sync_menus(self.tools.design, &files)
+            .sync_menus(self.tools.design, &files, &added)
             .await
             .map_err(super::job::internal)?;
         let ask = self.whole_ask();
         self.open_segment(Some(of), ask);
+        self.llm
+            .say(|progress| {
+                progress.screen = None;
+                progress.file = None;
+                progress.at(3, "checking", "Revisando");
+            })
+            .await;
         let checked = self.check(&Stage::Whole, false, base).await?;
         if checked.is_clean() {
             return Ok(Outcome::new(charged, None, Vec::new()));
         }
         self.messages.push(Message::user(checked.correction()));
+        self.report(3, "screen", "Corrigiendo lo observado").await;
         let mut made = self
             .generate(&Stage::Whole, false, base, self.left_of_total(charged))
             .await?;

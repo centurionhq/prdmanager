@@ -4,27 +4,23 @@ use std::{
 };
 
 use prdm_agent::{
-    fence_untrusted, history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event,
-    FinishReason, Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
+    history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event, FinishReason,
+    Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
 };
-use prdm_design_html::{
-    lint::{lint_design, render_findings_for_model, Finding, Severity},
-    validate::{validate_design, Issue},
-};
+use prdm_design_html::{lint::Finding, validate::validate_design};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 
 use super::{
-    budget::{Margins, Reservation, BUDGET_EVENT},
+    budget::{Margins, Reservation, Unsettled, BUDGET_EVENT},
     data::{self, borrowed},
-    frame::label_problems,
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
         MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
     },
-    model::{resendable, Progress, Recorded, Store},
-    plan::{Contract, Plan, Screen, PLAN_EVENT},
+    model::{resendable, Recorded, Store},
+    plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
     tools::JobTools,
 };
@@ -50,6 +46,8 @@ pub(super) struct Run<L> {
     pub(super) stored: HashMap<Option<usize>, Vec<Message>>,
     /// The screens of the plan that are written.
     pub(super) done: BTreeSet<usize>,
+    /// The screens last measured as not fitting a phone, or not measured, by path.
+    pub(super) narrow: BTreeMap<String, &'static str>,
     pub(super) document_section: Option<String>,
     pub(super) margins: Margins,
     pub(super) reservation: Reservation,
@@ -61,7 +59,6 @@ pub(super) struct Run<L> {
     pub(super) job: Job,
     /// How many messages after the pinned ones are stored.
     pub(super) saved: AtomicUsize,
-    pub(super) progress: Progress,
     /// The step the job is in, said with each call and in the log.
     pub(super) phase: &'static str,
     /// How many corrections the current pass is: 0 for the first.
@@ -99,9 +96,6 @@ struct Turn {
     finish: FinishReason,
 }
 
-/// Stands for a planned screen that is not written yet.
-const STAND_IN: &str = "<!doctype html><html><head></head><body></body></html>";
-
 /// Whether a screen was left half written, or there is none.
 fn unfinished_in(files: &BTreeMap<String, String>) -> bool {
     validate_design(&borrowed(files), false)
@@ -116,52 +110,6 @@ fn stopped_short(finish: FinishReason) -> Option<&'static str> {
         FinishReason::Truncated => Some("output_cut"),
         FinishReason::MaxIterations => Some("max_iterations"),
         _ => None,
-    }
-}
-
-pub(super) struct Checked {
-    /// State names and menu entries that are not those of the contract.
-    labels: Vec<String>,
-    issues: Vec<Issue>,
-    findings: Vec<Finding>,
-    unchanged: bool,
-}
-
-impl Checked {
-    pub(super) fn is_clean(&self) -> bool {
-        self.issues.is_empty()
-            && self.findings.is_empty()
-            && self.labels.is_empty()
-            && !self.unchanged
-    }
-
-    pub(super) fn correction(&self) -> String {
-        let mut parts = Vec::new();
-        if self.unchanged {
-            parts.push(
-                "Nothing was written. Make the change asked for with patch_design_file.".to_owned(),
-            );
-        }
-        if !self.issues.is_empty() {
-            let lines: Vec<String> = self
-                .issues
-                .iter()
-                .map(|i| format!("{} in {}: {}", i.code, i.path, i.message))
-                .collect();
-            parts.push(format!(
-                "The design cannot be delivered yet. Fix each of these:\n{}",
-                fence_untrusted("design_check", &lines.join("\n"))
-            ));
-        }
-        if !self.labels.is_empty() {
-            parts.push(format!(
-                "Use the names of the contract. Fix each of these:\n{}",
-                fence_untrusted("design_labels", &self.labels.join("\n"))
-            ));
-        }
-        parts.push(render_findings_for_model(&self.findings));
-        parts.retain(|part| !part.is_empty());
-        parts.join("\n\n")
     }
 }
 
@@ -186,17 +134,29 @@ impl<L: Llm> Run<L> {
             .map_err(internal)
     }
 
-    pub(super) async fn report(&mut self, step: u32, label: &str) {
-        self.progress
-            .report(&self.queue, self.job.id, step, label)
+    pub(super) async fn report(&self, step: u32, phase: &'static str, label: &str) {
+        self.llm
+            .say(|progress| progress.at(step, phase, label))
             .await;
     }
 
+    /// The phase of a pass that writes, as the person is told it.
+    fn writing(&self, change: bool) -> &'static str {
+        match self.phase {
+            "patch" | "critique" => "critique",
+            _ if change => "change",
+            _ => "screen",
+        }
+    }
+
     pub(super) async fn save_contract(&self) -> Result<(), JobError> {
-        let contract = serde_json::to_value(&self.contract).map_err(internal)?;
-        data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
+        let contract = serde_json::to_value(self.contract.stored()).map_err(internal)?;
+        let before = data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
             .await
-            .map_err(internal)
+            .map_err(internal)?;
+        // The first of a job is what discarding it puts back (`design/job_written.rs`).
+        self.emit(&json!({ "type": "contract_before", "contract": before }))
+            .await
     }
 
     pub(super) async fn files(&self) -> Result<BTreeMap<String, String>, JobError> {
@@ -217,20 +177,11 @@ impl<L: Llm> Run<L> {
             .map_err(internal)
     }
 
-    fn p0(&self, files: &BTreeMap<String, String>) -> Vec<Finding> {
-        let mut findings = lint_design(&borrowed(files), &self.colors);
-        findings.retain(|finding| finding.severity == Severity::P0);
-        findings
-    }
-
-    fn deck(&self) -> bool {
-        self.tools.kind == "deck"
-    }
-
     /// Reads what an earlier attempt of this job had done, so it goes on instead of starting over.
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
         let mut seq = 0;
         let mut prior = 0;
+        let mut unsettled = Unsettled::default();
         loop {
             let events = self
                 .queue
@@ -242,6 +193,7 @@ impl<L: Llm> Run<L> {
             };
             seq = *last;
             for (_, data) in &events {
+                unsettled.read(data);
                 let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
                 match data["type"].as_str() {
                     Some("usage") => prior += data["totalTokens"].as_u64().unwrap_or(0),
@@ -264,6 +216,7 @@ impl<L: Llm> Run<L> {
             }
         }
         self.llm.prior = prior;
+        self.release(unsettled).await?;
         for call in self
             .stored
             .values()
@@ -342,21 +295,18 @@ impl<L: Llm> Run<L> {
             })
             .await
         };
-        let (queue, job, progress) = (&self.queue, self.job.id, &mut self.progress);
+        let llm = &self.llm;
         let reading = async move {
             let mut failed = false;
             while let Some(event) = receive.recv().await {
                 match event {
                     Event::Error { .. } => failed = true,
+                    // What it thinks changes nothing of what it is said to be doing.
                     Event::ToolCall { tool_call } => {
-                        let (step, label) = progress.of(&tool_call.name, &tool_call.arguments_json);
-                        progress.report(queue, job, step, &label).await;
-                    }
-                    // A call can think for minutes before it asks for anything.
-                    Event::Reasoning { .. } => {
-                        progress
-                            .report(queue, job, 1, "Pensando el próximo cambio")
-                            .await;
+                        llm.say(|progress| {
+                            progress.call(&tool_call.name, &tool_call.arguments_json);
+                        })
+                        .await;
                     }
                     _ => {}
                 }
@@ -406,84 +356,6 @@ impl<L: Llm> Run<L> {
         }
     }
 
-    /// The checks that need no model, over what the stage answers for.
-    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
-    pub(super) async fn check(
-        &mut self,
-        stage: &Stage,
-        change: bool,
-        since: i32,
-    ) -> Result<Checked, JobError> {
-        let files = self.files().await?;
-        let mut issues = match stage {
-            Stage::Whole => self.issues(&files, self.planned_screens()),
-            Stage::Screen(screen) => {
-                // The screens still to come are stood in for: a link to one is not broken.
-                let mut all = files.clone();
-                for other in self.planned_screens() {
-                    if other.path != screen.path {
-                        all.entry(other.path.clone())
-                            .or_insert_with(|| STAND_IN.to_owned());
-                    }
-                }
-                let mut found = self.issues(&all, std::slice::from_ref(screen));
-                found.retain(|issue| issue.path == screen.path);
-                found
-            }
-        };
-        issues.dedup_by(|a, b| a.path == b.path && a.code == b.code && a.message == b.message);
-        let mut findings = self.p0(&files);
-        // A change answers for what it touched, and for what it broke elsewhere.
-        let touched = if change {
-            self.touched(since).await?
-        } else {
-            None
-        };
-        if let Some((paths, before)) = &touched {
-            let old = self.issues(before, &[]);
-            issues.retain(|issue| paths.contains(&issue.path) || !old.contains(issue));
-            findings.retain(|finding| paths.contains(&finding.path));
-        }
-        if let Stage::Screen(screen) = stage {
-            findings.retain(|finding| finding.path == screen.path);
-        }
-        let labels = files
-            .iter()
-            .filter(|(path, _)| path.ends_with(".html"))
-            .filter(|(path, _)| match stage {
-                Stage::Whole => true,
-                Stage::Screen(screen) => **path == screen.path,
-            })
-            .filter(|(path, _)| {
-                touched
-                    .as_ref()
-                    .is_none_or(|(paths, _)| paths.contains(*path))
-            })
-            .flat_map(|(path, content)| label_problems(path, content, &self.contract))
-            .collect();
-        Ok(Checked {
-            labels,
-            issues,
-            findings,
-            unchanged: change && self.revision().await? == since,
-        })
-    }
-
-    /// What keeps the files from being delivered, planned screens that are missing among them.
-    fn issues(&self, files: &BTreeMap<String, String>, planned: &[Screen]) -> Vec<Issue> {
-        let mut issues = validate_design(&borrowed(files), self.deck());
-        for screen in planned {
-            if !files.contains_key(&screen.path) {
-                issues.push(Issue {
-                    path: screen.path.clone(),
-                    code: "missing_screen",
-                    message: "the planned screen was not written".to_owned(),
-                });
-            }
-        }
-        issues
-    }
-
     /// Writes, checks and corrects within `budget`.
     pub(super) async fn generate(
         &mut self,
@@ -514,7 +386,7 @@ impl<L: Llm> Run<L> {
             if failed && !self.loop_signal.aborted() {
                 return done(Some(JobError::new("llm_error", true)), Vec::new());
             }
-            self.report(3, "Revisando").await;
+            self.report(3, "checking", "Revisando").await;
             let checked = self.check(stage, change, base).await?;
             if checked.is_clean() {
                 return done(None, Vec::new());
@@ -548,6 +420,8 @@ impl<L: Llm> Run<L> {
             }
             correction += 1;
             self.messages.push(Message::user(checked.correction()));
+            let phase = self.writing(change);
+            self.report(2, phase, "Corrigiendo lo observado").await;
         }
     }
 
@@ -583,10 +457,16 @@ impl<L: Llm> Run<L> {
         }
         let latest = revisions.first().map(|r| r.number);
         if deliver {
+            let before = match revisions.iter().find(|r| r.number == first - 1) {
+                Some(revision) => data::files_of(pool, org, design, revision).await?,
+                None => BTreeMap::new(),
+            };
             for revision in &written {
                 let files = data::files_of(pool, org, design, revision).await?;
-                // A planned design is delivered only with all its screens.
-                if !self.issues(&files, self.planned_screens()).is_empty() {
+                // A planned design is delivered only with all its screens, each made by this job.
+                if !self.issues(&files, self.planned_screens()).is_empty()
+                    || !self.all_made(&files, &before)
+                {
                     continue;
                 }
                 if Some(revision.number) != latest {
@@ -627,6 +507,23 @@ impl<L: Llm> Run<L> {
         Ok(false)
     }
 
+    /// Whether every planned screen was made by this job: a new one by being there, one that was there
+    /// before only once its turn was finished, and changed.
+    fn all_made(
+        &self,
+        files: &BTreeMap<String, String>,
+        before: &BTreeMap<String, String>,
+    ) -> bool {
+        self.planned_screens()
+            .iter()
+            .enumerate()
+            .all(|(at, screen)| {
+                before.get(&screen.path).is_none_or(|old| {
+                    self.done.contains(&at) && files.get(&screen.path) != Some(old)
+                })
+            })
+    }
+
     /// Whether a complete version was delivered; a salvage that is refused leaves the job as it ended.
     pub(super) async fn try_salvage(&self, deliver: bool) -> bool {
         self.salvage(deliver).await.unwrap_or_else(|error| {
@@ -654,7 +551,7 @@ impl<L: Llm> Run<L> {
         if !self.try_salvage(deliver).await {
             return Ok(made);
         }
-        self.report(STEPS, "Entregando la última versión completa")
+        self.report(STEPS, "checking", "Entregando la última versión completa")
             .await;
         let findings = self.p0(&self.files().await?);
         Ok(Outcome::new(made.charged, None, findings))
@@ -686,9 +583,19 @@ impl<L: Llm> Run<L> {
         let ask = if change {
             self.change_ask().await?
         } else {
-            with_contract(&self.ask, &self.contract)
+            let ask = with_contract(&self.ask, &self.contract);
+            match &self.document_section {
+                Some(section) => format!("{ask}\n\n{section}"),
+                None => ask,
+            }
         };
         self.open_segment(None, ask);
+        let (phase, label) = if change {
+            ("change", "Aplicando el cambio")
+        } else {
+            ("screen", "Preparando el diseño")
+        };
+        self.report(1, phase, label).await;
         let left = self.left_of_total(planning.charged);
         let mut made = self.generate(&Stage::Whole, change, base, left).await?;
         made.charged += planning.charged;
@@ -702,6 +609,9 @@ impl<L: Llm> Run<L> {
             let made = self.settle(made).await?;
             if made.failure.is_some() || self.signal.aborted() {
                 return Ok(made);
+            }
+            if asked.change {
+                self.keep_renames(base).await?;
             }
             let (mut charged, mut findings) = (made.charged, made.findings);
             // A change is not reviewed: only a new design is.
@@ -726,11 +636,13 @@ impl<L: Llm> Run<L> {
                     self.try_salvage(false).await;
                 }
             }
-            if !findings.is_empty() && !self.signal.aborted() {
-                let named: Vec<Value> = findings
-                    .iter()
-                    .map(|f| json!({ "id": f.id, "path": f.path }))
-                    .collect();
+            let mut named: Vec<Value> = findings
+                .iter()
+                .map(|f| json!({ "id": f.id, "path": f.path }))
+                .collect();
+            let widths = self.narrow.iter();
+            named.extend(widths.map(|(path, id)| json!({ "id": id, "path": path })));
+            if !named.is_empty() && !self.signal.aborted() {
                 self.emit(&json!({ "type": "warnings", "findings": named }))
                     .await?;
             }
