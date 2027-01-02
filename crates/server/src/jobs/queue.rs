@@ -7,7 +7,10 @@ use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Lane;
-use crate::design::NewDesign;
+use crate::{
+    design::NewDesign,
+    quotas::{self, Breakdown},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
@@ -285,6 +288,12 @@ impl Queue {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Gives back what the job still holds of the day's quota.
+    pub(super) async fn release_quota(&self, job: Uuid) -> sqlx::Result<()> {
+        let none = Breakdown::default();
+        quotas::settle_job(&self.pool, &self.org_id, job, None, None, none).await
     }
 
     /// `None` when the organization has already created `limit.max` jobs since `limit.since`.

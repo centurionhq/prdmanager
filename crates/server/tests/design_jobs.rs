@@ -622,6 +622,33 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
         .await
         .unwrap();
     assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
+
+    // Cancelled while its owner was gone: nothing runs it, and it is given back all the same.
+    let gone = queued(&queue, json!({ "brief": "Gone" })).await;
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = quotas::reservation_event(dead, today, 400_000);
+    queue.append_event(gone.id, &held).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE agent_jobs SET status = 'running', attempt = 1, cancel_requested = true, \
+         started_at = now(), lease_owner = 'dead', lease_expires_at = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(gone.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (status, _) = run(&pool, &queue, gone.id, &scripted(Vec::new()), None).await;
+    assert_eq!(status, "cancelled");
+    assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
 }
 
 /// A request to rename a menu entry stays renamed, here and on the screens it did not write.
