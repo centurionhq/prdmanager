@@ -27,7 +27,9 @@ export function DesignsCard({ card, room, onAnswer, disabled }: DesignsCardProps
   const wanted = [card, ...(card.alsoDesigns ?? [])];
   const count = wanted.length;
   const full = exceedsQueue(card, room);
-  const warning = full ? t.queueFull(count) : room && room.screens < count ? t.quotaSome(room.screens, count) : null;
+  const none = room?.screens === 0;
+  const short = room && room.screens < count ? (none ? t.quotaNone : t.quotaSome(room.screens, count)) : null;
+  const warning = full ? t.queueFull(count) : short;
 
   return (
     <fieldset aria-labelledby={headingId} className={styles.card} disabled={disabled}>
@@ -53,10 +55,10 @@ export function DesignsCard({ card, room, onAnswer, disabled }: DesignsCardProps
           {room ? ` ${t.quotaAll(count)}` : ''}
         </p>
       )}
-      {full ? null : <p className={styles.hint}>{t.nothingYet}</p>}
+      {full || none ? null : <p className={styles.hint}>{t.nothingYet}</p>}
       <div className={styles.actions}>
         <Button onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: false })}>{t.notNow}</Button>
-        <Button variant="primary" disabled={full} onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: true })}>
+        <Button variant="primary" disabled={full || none} onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: true })}>
           {t.manyHeading(count)}
         </Button>
       </div>

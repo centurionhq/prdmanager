@@ -17,12 +17,6 @@ use crate::{
     store::tenant,
 };
 
-/// What of a conversation is read to be resent.
-const HISTORY_LIMIT: i64 = 100;
-/// The start of what is read moves in steps of this many messages: one that moved with every turn would
-/// change the head of every call, and none of it would be read from the cache.
-const HISTORY_STEP: i64 = 20;
-
 /// Only a code: a database's message carries what was being written.
 fn code(error: &sqlx::Error) -> StoreError {
     let code = error
@@ -174,7 +168,8 @@ impl Transcript {
         self.history().await
     }
 
-    /// What was said in the conversation, oldest first.
+    /// What was said in the conversation, oldest first. All of it: the loop bounds what is resent, and
+    /// what it leaves out it sums up.
     pub(super) async fn history(&self) -> Result<Vec<Message>, ApiError> {
         let id = self
             .conversation()
@@ -182,19 +177,13 @@ impl Transcript {
         let mut tx = tenant(&self.pool, &self.org).await?;
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content, tool_ok \
-             FROM agent_messages WHERE conversation_id = $1 AND seq > \
-             (SELECT (greatest(coalesce(max(seq), 0) - $2, 0) + $3 - 1) / $3 * $3 \
-              FROM agent_messages WHERE conversation_id = $1) ORDER BY seq",
+             FROM agent_messages WHERE conversation_id = $1 ORDER BY seq",
         )
         .bind(id)
-        .bind(HISTORY_LIMIT)
-        .bind(HISTORY_STEP)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
         rows.into_iter()
-            // A result whose call was left out is refused by the provider.
-            .skip_while(|row| row.role == "tool")
             .map(|row| {
                 let role: Role =
                     serde_json::from_value(Value::String(row.role)).map_err(ApiError::internal)?;

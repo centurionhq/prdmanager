@@ -35,6 +35,7 @@ async fn gateway() -> Setup {
             "PRDM_COLLAB_INTERNAL_SECRET",
             "0123456789abcdef0123456789abcdef",
         ),
+        ("PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG", "2000000"),
     ])
     .await
 }
@@ -279,7 +280,7 @@ async fn the_turn_says_how_the_job_of_each_design_stands() {
 const LONG: &str = r"
 INSERT INTO agent_messages (org_id, conversation_id, seq, role, content, created_at)
   SELECT 'o1', id, n, (CASE WHEN n % 2 = 1 THEN 'user' ELSE 'assistant' END)::agent_message_role,
-         'mensaje ' || n, now()
+         'mensaje ' || n || (CASE WHEN n = 1 THEN ' sobre PRD-777' ELSE '' END), now()
   FROM agent_conversations, generate_series(1, 121) n;
 ";
 
@@ -300,6 +301,11 @@ async fn the_head_of_a_long_conversation_stays_put_from_one_turn_to_the_next() {
         .as_str()
         .unwrap()
         .starts_with("[Resumen de "));
+    // What the first message named is still there, though it is far outside what is resent.
+    assert!(head(&asked[0])[1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("PRD-777"));
 }
 
 #[tokio::test]
@@ -370,4 +376,33 @@ async fn one_card_queues_several_designs_in_order_or_none_when_the_queue_is_shor
     let response = setup.construir(&format!("{conversation}/card"), &body);
     assert_eq!(response.send().await.unwrap().status(), 429);
     assert_eq!(queued().await.len(), 3);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn only_the_designs_todays_tokens_cover_are_queued_and_the_reply_says_so() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    // 2 000 000 a day and 400 000 a screen: after this there is room for one.
+    sqlx::query(
+        "INSERT INTO llm_usage (org_id, usage_date, bucket, total_tokens, request_count) \
+         VALUES ('o1', (now() AT TIME ZONE 'utc')::date, 'design', 1500000, 1)",
+    )
+    .execute(&setup.pool)
+    .await
+    .unwrap();
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalos" })).await;
+
+    let answered = confirm(&setup, &conversation, &asked).await;
+
+    let said: String = answered
+        .iter()
+        .filter(|event| event["type"] == "token")
+        .map(|event| event["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        "Encolé 1 diseño: General. Se generan de a uno. El cupo de hoy no alcanzó para: Miembros y Auditoría."
+    );
 }

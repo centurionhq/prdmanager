@@ -81,7 +81,7 @@ impl Env {
     }
 
     /// How many new screens the day still allows, by the jobs already created and the tokens spent.
-    pub(super) fn screens_left(&self, created: i64, design_tokens: i64) -> i64 {
+    pub(crate) fn screens_left(&self, created: i64, design_tokens: i64) -> i64 {
         let jobs = self.jobs_per_day - created;
         let tokens = (self.design_tokens - design_tokens) / self.screen_tokens;
         jobs.min(tokens).max(0)

@@ -29,8 +29,15 @@ describe('QuestionCard — several designs', () => {
   it('warns when the quota covers only some and still lets them be asked', () => {
     renderCard({ queue: 5, screens: 2 });
 
-    expect(screen.getByRole('status').textContent).toBe('El cupo de diseño de hoy alcanza para 2 de las 3 pantallas.');
+    expect(screen.getByRole('status').textContent).toBe('El cupo de diseño de hoy alcanza para 2 de las 3 pantallas: se encolan solo las primeras 2.');
     expect(accept().disabled).toBe(false);
+  });
+
+  it('cannot be confirmed when the quota covers none', () => {
+    renderCard({ queue: 5, screens: 0 });
+
+    expect(screen.getByRole('status').textContent).toContain('ninguna pantalla');
+    expect(accept().disabled).toBe(true);
   });
 
   it('cannot be confirmed while they do not fit in the queue', () => {

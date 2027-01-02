@@ -14,6 +14,8 @@ const DECISION_UNITS: usize = 300;
 const MAX_DOCUMENTS: usize = 40;
 const MAX_DESIGNS: usize = 10;
 const MAX_DECISIONS: usize = 12;
+/// Of what was asked, the first (what the conversation is about) and the most recent.
+const MAX_ASKED: usize = 20;
 const DOCUMENT_KINDS: [&str; 9] = ["MRD", "PRD", "FR", "BC", "SDD", "ADR", "WO", "ART", "FB"];
 /// How the messages the server writes for an answered card begin.
 const DECIDED: [&str; 3] = ["Confirmé:", "Mis respuestas:", "No, no lo crees."];
@@ -141,7 +143,11 @@ pub fn compacted_summary(dropped: &[Message]) -> Option<Message> {
         dropped.len()
     )];
     if !kept.asked.is_empty() {
-        lines.push(format!("Lo que se pidió antes: {}", kept.asked.join(" | ")));
+        let mut asked = kept.asked;
+        if asked.len() > MAX_ASKED {
+            asked.drain(1..=asked.len() - MAX_ASKED);
+        }
+        lines.push(format!("Lo que se pidió antes: {}", asked.join(" | ")));
     }
     if !kept.decisions.is_empty() {
         let decisions = newest(kept.decisions, MAX_DECISIONS);

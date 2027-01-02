@@ -12,6 +12,7 @@ use crate::{
     design::NewDesign,
     error::ApiError,
     jobs::{JobsError, Limit, Queue},
+    quotas,
 };
 
 /// `General, Miembros y Auditoría`.
@@ -68,17 +69,28 @@ pub(in crate::agent::construir) async fn several_designs(
             (design, json!({ "brief": wanted["brief"] }))
         })
         .collect();
+    // As many as the card said today's quota covers: by jobs and by tokens.
+    let day = Utc::now().date_naive();
+    let (_, spent) = quotas::usage(state.pool(), &access.org_id, day)
+        .await
+        .map_err(|error| Failed::NothingMade(error.into()))?;
+    let env = &state.settings().design_env;
+    let covered = usize::try_from(env.screens_left(0, spent)).unwrap_or(0);
+    let limited = |message| Failed::NothingMade(ApiError::rate_limited_because(message));
+    if covered == 0 {
+        return Err(limited("today's design quota does not cover any screen"));
+    }
+    let designs = &designs[..designs.len().min(covered)];
     let limit = Limit {
-        since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
-        max: state.settings().design_env.jobs_per_day(),
+        since: day.and_time(NaiveTime::MIN).and_utc(),
+        max: env.jobs_per_day(),
         max_queued: Some(MAX_QUEUED_JOBS),
         one_active_per_design: true,
         request_format: None,
         except_format: None,
     };
-    let limited = |message| Failed::NothingMade(ApiError::rate_limited_because(message));
     let jobs = Queue::new(state.pool().clone(), &access.org_id)
-        .create_with_new_designs(&designs, &access.user_id, &limit)
+        .create_with_new_designs(designs, &access.user_id, &limit)
         .await
         .map_err(|error| match error {
             JobsError::Database(error) => Failed::NothingMade(error.into()),
