@@ -816,11 +816,39 @@ async fn writing_leaves_the_review_its_budget() {
     let llm = scripted(answers);
     let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
     assert_eq!(status, "succeeded", "{events:?}");
+    {
+        let asked = llm.asked.lock().unwrap();
+        // The whole file, and no fourth time.
+        assert!(asked[4].contains("</body></html>"), "{}", asked[4]);
+        assert!(!asked[5].contains("read_limit"), "{}", asked[5]);
+        assert!(asked[7].contains("read_limit"), "{}", asked[7]);
+    }
+
+    // The pieces of a long file are not repeats of one another.
+    let job = queued(&queue, json!({ "brief": "A long list" })).await;
+    let long = PAGE.replace("</main>", &format!("<p>{}</p></main>", "x ".repeat(30_000)));
+    let (start, rest) = long.split_at(35_000);
+    let appends = calls(
+        "append_design_file",
+        &json!({ "path": "index.html", "content": rest }),
+    );
+    let mut answers = vec![plans(), loads(), creates(start), appends];
+    answers.extend((0..4).map(|piece| {
+        calls(
+            "read_design_file",
+            &json!({ "path": "index.html", "offset": piece * 16_000, "limit": 16_000 }),
+        )
+    }));
+    answers.extend([says("done"), says(VERDICT)]);
+    let llm = scripted(answers);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
     let asked = llm.asked.lock().unwrap();
-    // The whole file, and no fourth time.
-    assert!(asked[4].contains("</body></html>"), "{}", asked[4]);
-    assert!(!asked[5].contains("read_limit"), "{}", asked[5]);
-    assert!(asked[7].contains("read_limit"), "{}", asked[7]);
+    let last = asked.last().unwrap();
+    assert!(
+        !last.contains("read_limit") && !asked[8].contains("invalid_arguments"),
+        "{events:?}"
+    );
 }
 
 /// A row that a style takes out of its table goes back to the designer.

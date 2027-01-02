@@ -36,7 +36,8 @@ const MAX_PASS_PATCHES: usize = 10;
 /// What a pass over a new design has done so far.
 #[derive(Debug, Default)]
 pub(crate) struct PassCounts {
-    reads: BTreeMap<String, usize>,
+    /// By path and offset since the last write: the next piece of a long file is not a repeat.
+    reads: BTreeMap<(String, u64), usize>,
     patches: usize,
 }
 /// What `load_skill` may hand over with the skill itself.
@@ -509,7 +510,8 @@ impl JobTools {
     async fn read_design_file(&self, input: &Value) -> Result<Value, ToolError> {
         let path = text(input, "path");
         if let Some(pass) = &mut self.memory().pass {
-            let reads = pass.reads.entry(path.to_owned()).or_default();
+            let piece = (path.to_owned(), whole(&input["offset"]).unwrap_or(0));
+            let reads = pass.reads.entry(piece).or_default();
             *reads += 1;
             if *reads > MAX_PASS_READS {
                 return Err(enough("read_limit"));
@@ -760,7 +762,13 @@ impl Tools for JobTools {
             "list_design_files" => self.list_files().await,
             "read_design_file" => self.read_design_file(&arguments).await,
             "create_design_file" | "append_design_file" | "patch_design_file"
-            | "delete_design_file" => self.write(name, &arguments).await,
+            | "delete_design_file" => {
+                let written = self.write(name, &arguments).await;
+                if let (Ok(_), Some(pass)) = (&written, &mut self.memory().pass) {
+                    pass.reads.clear();
+                }
+                written
+            }
             "load_skill" => self.load_skill(&arguments),
             "read_skill_file" => self.read_skill_file(&arguments),
             "read_design_system" => self.read_design_system(&arguments),
