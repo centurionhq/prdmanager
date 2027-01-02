@@ -50,6 +50,9 @@
   --text-lg: 1.25rem;   /* 20 */
   --text-xl: 1.75rem;   /* 28 */
   --text-2xl: 2.75rem;  /* 44 */
+  /* Field help. A screen may raise these for its own fields. */
+  --text-hint: var(--text-xs);
+  --weight-check-label: 400;
   --stretch-wide: 112%;
   --stretch-display: 125%;
 
