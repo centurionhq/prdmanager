@@ -237,7 +237,6 @@ async fn a_whole_turn_of_the_agent_loop() {
         finish("length"),
         usage(900),
     ]);
-    let broke = json!({"status": 402, "chunks": []});
     let big = format!("{{\"text\":\"{}\"}}", "ñ<x".repeat(9_000));
     let none = json!({});
 
@@ -270,13 +269,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             None,
             "stop",
         ),
-        (
-            "no balance on the second call",
-            json!([tools, broke]),
-            none.clone(),
-            None,
-            "stop",
-        ),
         // message_start, reasoning, token, usage, then the three tool_call, then the first tool_result.
         (
             "aborted between tools",
@@ -284,13 +276,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             none.clone(),
             Some(8),
             "aborted",
-        ),
-        (
-            "out of iterations",
-            json!(vec![tools_step(&[("echo", "{\"text\":\"a\"}")], 50); 8]),
-            none.clone(),
-            None,
-            "max_iterations",
         ),
         (
             "a terminal tool",

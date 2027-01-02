@@ -289,7 +289,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 return FinishReason::Aborted;
             }
             if self.left() < FINAL_ANSWER_HEADROOM_TOKENS {
-                return self.final_answer(retrying, emit).await;
+                let reason = FinishReason::TokenBudgetExceeded;
+                return self.final_answer(reason, retrying, emit).await;
             }
             // Said before the tools go, so what is half made can still be finished.
             if let Some(wrap_up) = limits
@@ -325,17 +326,18 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 .await;
             self.used += reply.usage.map_or(0, |u| u.total_tokens);
 
-            if reply.failed {
-                return FinishReason::Stop;
-            }
-            if self.aborted(&reply) {
+            if reply.failed || self.aborted(&reply) {
                 // What the person already read is part of the conversation. A half-made call is not.
                 if !reply.text.is_empty() {
                     let mut message = Message::assistant(reply.text);
                     message.model.clone_from(&self.input.model);
                     self.new_messages.push(message);
                 }
-                return FinishReason::Aborted;
+                return if reply.failed {
+                    FinishReason::Error
+                } else {
+                    FinishReason::Aborted
+                };
             }
 
             let cut = reply.finish == Some(LlmFinish::Length);
@@ -380,7 +382,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 return finish;
             }
         }
-        FinishReason::MaxIterations
+        self.final_answer(FinishReason::MaxIterations, retrying, emit)
+            .await
     }
 
     /// Runs what the model asked for; `Some` ends the turn.
@@ -442,7 +445,16 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
     }
 
     /// One more call with no tools offered, so the model can only answer with what it gathered.
-    async fn final_answer(&mut self, retrying: bool, emit: &mut Emit<'_>) -> FinishReason {
+    /// `reason` is how the turn ends if that answer comes out whole.
+    async fn final_answer(
+        &mut self,
+        reason: FinishReason,
+        retrying: bool,
+        emit: &mut Emit<'_>,
+    ) -> FinishReason {
+        if self.input.signal.aborted() {
+            return FinishReason::Aborted;
+        }
         let limits = &self.input.limits;
         let mut resend = history::resend_window(
             &self.history,
@@ -478,7 +490,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 FinishReason::Truncated
             }
         } else {
-            FinishReason::TokenBudgetExceeded
+            reason
         }
     }
 }

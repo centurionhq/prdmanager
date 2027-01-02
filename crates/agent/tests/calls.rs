@@ -4,7 +4,7 @@ use std::{collections::VecDeque, sync::Mutex};
 
 use prdm_agent::{
     run_agent_loop, Abort, CallOptions, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
-    LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal,
+    LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal, ToolCall,
     ToolDefinition, ToolError, ToolSpec, Tools,
 };
 use serde_json::Value;
@@ -194,4 +194,52 @@ async fn two_cuts_in_a_row_stop_the_turn_with_their_own_reason() {
         serde_json::to_value(events.last()).unwrap(),
         serde_json::json!({"type": "done", "finishReason": "truncated_twice"})
     );
+}
+
+fn failed_after(text: &str) -> Vec<LlmEvent> {
+    vec![
+        LlmEvent::Token { text: text.into() },
+        LlmEvent::Error {
+            code: "llm_error",
+            message: "no disponible",
+        },
+    ]
+}
+
+#[tokio::test]
+async fn a_provider_error_ends_as_an_error_and_keeps_what_was_said() {
+    let llm = Scripted::new([failed_after("a medias")]);
+
+    let (result, _) = run(&llm, &(), Limits::default()).await;
+
+    assert_eq!(result.finish_reason, FinishReason::Error);
+    assert_eq!(result.new_messages.len(), 1);
+    assert_eq!(result.new_messages[0].content, "a medias");
+}
+
+#[tokio::test]
+async fn out_of_iterations_there_is_a_closing_answer() {
+    let call = LlmEvent::ToolCall {
+        tool_call: ToolCall {
+            id: "c1".into(),
+            name: "echo".into(),
+            arguments_json: "{}".into(),
+        },
+    };
+    let asks = vec![
+        call,
+        LlmEvent::Done {
+            finish_reason: LlmFinish::ToolCalls,
+        },
+    ];
+    let llm = Scripted::new([asks, answer(LlmFinish::Stop)]);
+    let limits = Limits {
+        max_iterations: 1,
+        ..Limits::default()
+    };
+
+    let (result, _) = run(&llm, &(), limits).await;
+
+    assert_eq!(result.finish_reason, FinishReason::MaxIterations);
+    assert_eq!(result.new_messages.last().unwrap().content, "texto");
 }

@@ -279,15 +279,12 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
             send(Event::Custom(event));
         }
     };
-    // The loop answers `stop` after a provider's error: how the turn ended has to remember it.
-    let mut failed = false;
     run_agent_loop(input, &mut |event| {
-        failed |= matches!(event, Event::Error { .. });
         if let Event::Done { finish_reason } = event {
             // Nothing is said after `done`: what was queued on the way to it goes first.
             send_all(hooks.drain_events());
             let how = ending(finish_reason, &signal);
-            send_all(hooks.closing_events(if failed { FinishReason::Error } else { how }));
+            send_all(hooks.closing_events(how));
             send(Event::Done { finish_reason: how });
         } else {
             send(event);
@@ -358,10 +355,10 @@ impl<L: Llm, T: Tools, H: Hooks, Q: Quota, S: Transcript> ReadyTurn<'_, L, T, H,
 
         let finish_reason = ending(result.finish_reason, &signal);
         let mut new_messages = result.new_messages;
-        // How it ended rides on a message: stopped before there was one, an empty one carries it.
+        // How it ended rides on a message: stopped or failed before there was one, an empty one carries it.
         if matches!(
             finish_reason,
-            FinishReason::Aborted | FinishReason::Interrupted
+            FinishReason::Aborted | FinishReason::Interrupted | FinishReason::Error
         ) && new_messages.is_empty()
         {
             new_messages.push(Message::assistant(""));

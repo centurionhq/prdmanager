@@ -365,3 +365,30 @@ async fn a_transcript_that_cannot_be_saved_is_said_on_the_stream() {
         "event: done\ndata: {\"type\":\"done\",\"finishReason\":\"stop\"}\n\n"
     );
 }
+
+#[tokio::test]
+async fn a_turn_the_provider_failed_is_saved_as_an_error_with_what_was_said() {
+    let said = LlmEvent::Token {
+        text: "A med".into(),
+    };
+    let broke = LlmEvent::Error {
+        code: "llm_error",
+        message: "no disponible",
+    };
+    for (events, text) in [(vec![said, broke.clone()], "A med"), (vec![broke], "")] {
+        let llm = Scripted(Mutex::new([events].into()));
+        let book = Book::default();
+        let (_guard, signal) = guard_signal(&Turns::default());
+        let (events, finish) = run(&llm, &book, signal).await;
+
+        assert_eq!(finish, FinishReason::Error);
+        assert_eq!(
+            events.last().unwrap(),
+            &json!({"type": "done", "finishReason": "error"})
+        );
+        let batches = book.batches.lock().unwrap();
+        let (messages, saved) = batches.last().unwrap();
+        assert_eq!(*saved, Some(FinishReason::Error));
+        assert_eq!(messages.last().unwrap().content, text);
+    }
+}
