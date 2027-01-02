@@ -14,6 +14,7 @@ mod narrow;
 mod plan;
 pub mod prompt;
 mod renames;
+mod replace;
 mod review;
 mod run;
 mod screens;

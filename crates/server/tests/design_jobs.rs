@@ -943,3 +943,56 @@ async fn a_broken_table_is_not_passed_over() {
         "{events:?}"
     );
 }
+
+/// In the correction after a review a screen the job wrote may be written anew, and a pass that ends on a
+/// refused write is asked once more.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_correction_is_not_lost_to_a_refused_write() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let low_craft = r#"{"scores":{"hierarchy":8,"accessibility":8,"brand":8,"copy":8,"craft":3},"findings":[]}"#;
+
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let anew = PAGE.replace("abiertos", "atrasados");
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(low_craft),
+        creates(&anew),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let saved = file(&pool, job.design_id).await.unwrap();
+    assert!(saved.contains("atrasados"), "{saved}");
+
+    let job = queued(&queue, json!({ "brief": "Another list" })).await;
+    let patches = |from: &str| {
+        calls(
+            "patch_design_file",
+            &json!({ "path": "index.html", "expectedText": from, "replacement": "atrasados" }),
+        )
+    };
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(low_craft),
+        patches("not there"),
+        says("done"),
+        patches("abiertos"),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let asked = llm.asked.lock().unwrap().clone();
+    assert!(asked[7].contains("design_unapplied"), "{}", asked[7]);
+    let saved = file(&pool, job.design_id).await.unwrap();
+    assert!(saved.contains("atrasados"), "{saved}");
+}

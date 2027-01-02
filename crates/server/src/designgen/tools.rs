@@ -31,14 +31,14 @@ const DESIGN_READ_MAX_CHARS: usize = 16_000;
 /// How often one pass over a new design reads one file, and patches: beyond it the model is polishing
 /// what it wrote, with the budget the review needs.
 const MAX_PASS_READS: usize = 3;
-const MAX_PASS_PATCHES: usize = 10;
+pub(super) const MAX_PASS_PATCHES: usize = 10;
 
 /// What a pass over a new design has done so far.
 #[derive(Debug, Default)]
 pub(crate) struct PassCounts {
     /// By path and offset since the last write: the next piece of a long file is not a repeat.
     reads: BTreeMap<(String, u64), usize>,
-    patches: usize,
+    pub(super) patches: usize,
 }
 /// What `load_skill` may hand over with the skill itself.
 const INLINE_MAX_BYTES: usize = 16 * 1024;
@@ -241,6 +241,10 @@ pub(crate) struct Memory {
     refusals: usize,
     /// Counted in the passes that write a new design; a change patches as much as it was asked to.
     pub pass: Option<PassCounts>,
+    /// A correction pass of a new design: a screen this job wrote may be written anew.
+    pub correcting: bool,
+    /// Files whose write was refused in this pass and that nothing was written to since.
+    pub unapplied: BTreeSet<String>,
     /// What the screens are framed with as they are saved.
     pub frame: Frame,
     /// Locked blocks of the frame that were left as they were: not the model's refusals.
@@ -252,6 +256,7 @@ pub(crate) struct Memory {
 }
 
 pub(crate) struct JobTools {
+    pub job: Uuid,
     pub pool: PgPool,
     pub org: String,
     pub project: Uuid,
@@ -276,6 +281,7 @@ pub(crate) struct JobTools {
 
 /// What a job's tools are made of.
 pub(crate) struct Scope {
+    pub job: Uuid,
     pub project: Uuid,
     pub design: Uuid,
     pub title: String,
@@ -308,6 +314,7 @@ impl JobTools {
             .map(spec)
             .collect();
         Self {
+            job: scope.job,
             pool,
             org: org.into(),
             project: scope.project,
@@ -360,13 +367,13 @@ pub(crate) fn code(code: Code) -> &'static str {
     }
 }
 
-fn refused(code: &str, message: impl Into<String>) -> ToolError {
+pub(super) fn refused(code: &str, message: impl Into<String>) -> ToolError {
     ToolError::new(code, message)
 }
 
 /// Nothing internal reaches the model.
 #[track_caller]
-fn failed<E>(_: E) -> ToolError {
+pub(super) fn failed<E>(_: E) -> ToolError {
     let place = std::panic::Location::caller();
     tracing::error!(%place, "a designer tool failed");
     ToolError::new("tool_error", "the tool failed unexpectedly")
@@ -402,7 +409,7 @@ fn assert_is_content(written: &str) -> Result<(), ToolError> {
     Ok(())
 }
 
-fn enough(reason: &'static str) -> ToolError {
+pub(super) fn enough(reason: &'static str) -> ToolError {
     refused(reason, "you have polished enough in this pass and what is written is saved: finish now, in one sentence, without calling tools. What the checks or the reviewer find will be said to you")
 }
 
@@ -437,7 +444,7 @@ impl JobTools {
     }
 
     /// What the store refused, as the model is told it.
-    fn store_error(&self, error: DesignError) -> ToolError {
+    pub(super) fn store_error(&self, error: DesignError) -> ToolError {
         match error {
             DesignError::Database(error) => failed(error),
             DesignError::Refused(Code::ElementLocked, message) => {
@@ -574,7 +581,12 @@ impl JobTools {
             .await
             .map_err(|error| self.store_error(error))?;
         let written = match name {
-            "create_design_file" => store.write_file(design, path, &piece, None, &author).await,
+            "create_design_file" => {
+                let replaced = self.replaced(path).await?;
+                store
+                    .write_file(design, path, &piece, replaced, &author)
+                    .await
+            }
             "append_design_file" => {
                 store
                     .append_file(design, path, &piece, version(input), &author)
@@ -599,7 +611,13 @@ impl JobTools {
                 return Ok(json!({ "deleted": path, "revision": revision }));
             }
         };
-        let written = written.map_err(|error| self.store_error(error))?;
+        let written = written.map_err(|error| {
+            if !matches!(error, DesignError::Refused(Code::ElementLocked, _)) {
+                self.memory().unapplied.insert(path.to_owned());
+            }
+            self.store_error(error)
+        })?;
+        self.memory().unapplied.remove(path);
         let mut answer = serde_json::to_value(written.file).map_err(failed)?;
         answer["revision"] = written.revision.into();
         Ok(answer)

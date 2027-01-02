@@ -15,7 +15,7 @@ use crate::jobs;
 
 const SUMMARY_MAX_LENGTH: usize = 500;
 /// A revision a job made (`design/job_written.rs`).
-pub(super) const REVISION_EVENT: &str = "revision";
+pub(crate) const REVISION_EVENT: &str = "revision";
 
 pub(super) struct Writing<'a> {
     pub tx: Transaction<'static, Postgres>,

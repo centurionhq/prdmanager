@@ -4,8 +4,8 @@ use std::{
 };
 
 use prdm_agent::{
-    history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event, FinishReason,
-    Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
+    fence_untrusted, history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event,
+    FinishReason, Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
 };
 use prdm_design_html::{lint::Finding, validate::validate_design};
 use serde_json::{json, Value};
@@ -378,9 +378,18 @@ impl<L: Llm> Run<L> {
     ) -> Result<Outcome, JobError> {
         let mut spent = 0;
         let mut correction = 0;
+        let mut told = false;
+        // After the screens of a plan, the whole is only ever corrected.
+        let whole = self.plan.is_some() && self.segment == Some(self.planned_screens().len());
         loop {
             self.attempt = correction;
-            self.tools.memory().pass = (!change).then(PassCounts::default);
+            let correcting = !change && (whole || correction > 0 || self.phase == "patch");
+            {
+                let mut memory = self.tools.memory();
+                memory.pass = (!change).then(PassCounts::default);
+                memory.correcting = correcting;
+                memory.unapplied.clear();
+            }
             let Turn {
                 charged,
                 failed,
@@ -398,6 +407,22 @@ impl<L: Llm> Run<L> {
             // A pass the lock refusals cut short is judged by what it left.
             if failed && !self.loop_signal.aborted() {
                 return done(Some(JobError::new("llm_error", true)), Vec::new());
+            }
+            // A correction that ends on a refused write is asked once more, with that said.
+            let unapplied = std::mem::take(&mut self.tools.memory().unapplied);
+            if correcting
+                && !std::mem::replace(&mut told, true)
+                && !unapplied.is_empty()
+                && budget.saturating_sub(spent) >= self.margins.headroom
+                && stopped_short(finish).is_none()
+                && !self.loop_signal.aborted()
+            {
+                let paths = unapplied.into_iter().collect::<Vec<_>>().join("\n");
+                self.messages.push(Message::user(format!(
+                    "A write was refused and nothing was changed in these files. Apply what was said to them with patch_design_file, reading them first if you need to:\n{}",
+                    fence_untrusted("design_unapplied", &paths)
+                )));
+                continue;
             }
             self.report(3, "checking", "Revisando").await;
             let checked = self.check(stage, change, base).await?;

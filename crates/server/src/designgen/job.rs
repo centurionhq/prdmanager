@@ -458,6 +458,7 @@ async fn prepare<L: Llm>(
         &org,
         &job.requested_by,
         Scope {
+            job: job.id,
             project,
             design: job.design_id,
             title: design.title,
