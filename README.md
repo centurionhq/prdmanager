@@ -107,7 +107,7 @@ With the Claude Code plugin, step 4 is one sentence:
 
 The plugin ships three skills (`new-initiative`, `implement-wo`, `close-wo`) and hooks that check the `Refs:` trailer on commits and the commit before a work order is closed.
 
-> **Status: Beta.** Under active development: expect rough edges and breaking changes. The web app's interface is currently in Spanish ([help translate it](https://github.com/centurionhq/prdmanager/issues/168)).
+> **Status: Beta.** Under active development: expect rough edges and breaking changes. The web app is available in English, Spanish and Chinese; the plugin's skills and the MCP server instructions are still in Spanish.
 
 ## Features
 
