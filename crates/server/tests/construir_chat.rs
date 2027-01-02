@@ -380,6 +380,64 @@ async fn one_card_queues_several_designs_in_order_or_none_when_the_queue_is_shor
 
 #[tokio::test]
 #[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_design_the_person_names_is_worked_on_unless_they_marked_one() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalos" })).await;
+    confirm(&setup, &conversation, &asked).await;
+    sqlx::query("UPDATE design_projects SET revision = 1")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    let id = |title: &'static str| {
+        let pool = setup.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT id::text FROM design_projects WHERE title = $1")
+                .bind(title)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let (general, members, audit) = (
+        id("General").await,
+        id("Miembros").await,
+        id("Auditoría").await,
+    );
+    // No longer a design of this conversation.
+    sqlx::query("UPDATE design_projects SET conversation_id = NULL WHERE title = 'Auditoría'")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    let pick = |design: &str| ("use_design", json!({ "designId": design }));
+    let read = || ("list_design_files", json!({}));
+    let code = |result: &(bool, Value)| result.1["error"]["code"].clone();
+
+    setup.say(vec![Reply::Calls(vec![
+        read(),
+        pick(&audit),
+        read(),
+        pick(&members),
+        read(),
+    ])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "en miembros" })).await;
+    let seen = results(&asked);
+    assert_eq!(code(&seen[0]), "not_available_now", "{seen:?}");
+    assert_eq!(code(&seen[1]), "unknown_design", "{seen:?}");
+    assert_eq!(code(&seen[2]), "not_available_now", "{seen:?}");
+    assert!(seen[3].0 && seen[4].0, "{seen:?}");
+    assert!(turn_block(&setup).contains("call use_design"));
+
+    // What the person marked is not overridden.
+    setup.say(vec![Reply::Calls(vec![pick(&members)])]);
+    let marked = json!({ "message": "este", "target": { "designId": general } });
+    let seen = results(&turn(&setup, &conversation, &marked).await);
+    assert_eq!(code(&seen[0]), "not_available_now", "{seen:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
 async fn only_the_designs_todays_tokens_cover_are_queued_and_the_reply_says_so() {
     let setup = gateway().await;
     let conversation = conversation(&setup).await;

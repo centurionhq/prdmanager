@@ -1,6 +1,7 @@
 //! What a turn knows of the designs it is about (`construir/turn.ts`, `design-scope.ts`,
-//! `element-target.ts`) and the tools it gets for them. The model never chooses the design, the screen
-//! or the element it changes.
+//! `element-target.ts`) and the tools it gets for them. The model never chooses the screen or the element
+//! it changes, nor the design when the person marked one or there is only one: with several and none
+//! marked, it says which of them the person named (`use_design`).
 
 pub(super) mod approved;
 mod canvas;
@@ -108,10 +109,12 @@ pub(super) struct Element {
 #[derive(Default)]
 pub(super) struct Info {
     pub(super) designs: Vec<Own>,
-    /// The design whose shared styles and source this turn may change.
+    /// The one the person marked, or the only one with screens.
     pub(super) scope: Option<Uuid>,
     /// There are several and the person chose none.
     pub(super) ambiguous: bool,
+    /// Of those, the one the person named in words.
+    pub(super) picked: Mutex<Option<Uuid>>,
     pub(super) element: Option<Element>,
     /// What the person asked: the summary of the revisions.
     pub(super) request: String,
@@ -120,6 +123,28 @@ pub(super) struct Info {
 }
 
 impl Info {
+    /// The design whose shared styles and source this turn may change.
+    pub(super) fn active(&self) -> Option<Uuid> {
+        self.scope
+            .or_else(|| *self.picked.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Takes the one the person named, among those of this conversation that have screens.
+    fn pick(&self, design: Option<Uuid>) -> Result<&Own, ToolError> {
+        let found = self
+            .designs
+            .iter()
+            .find(|own| Some(own.id) == design && own.revision > 0)
+            .ok_or_else(|| {
+                refused(
+                    "unknown_design",
+                    "this conversation has no design with screens under that id; ask the person which one they mean",
+                )
+            })?;
+        *self.picked.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.id);
+        Ok(found)
+    }
+
     /// The deck the turn is about: the one selected, or the only one there is.
     fn deck(&self) -> Option<Uuid> {
         let decks: Vec<Uuid> = self
@@ -129,7 +154,7 @@ impl Info {
             .map(|design| design.id)
             .collect();
         match self
-            .scope
+            .active()
             .or_else(|| self.element.as_ref().map(|element| element.design))
         {
             Some(pointed) => decks.into_iter().find(|id| *id == pointed),
@@ -153,7 +178,10 @@ impl Info {
                 "compare_with_approved",
             ]);
         }
-        if self.scope.is_some() {
+        if self.ambiguous {
+            names.push("use_design");
+        }
+        if self.active().is_some() {
             names.extend([
                 "list_design_tokens",
                 "set_design_tokens",
@@ -162,7 +190,7 @@ impl Info {
                 "edit_design_source",
             ]);
         }
-        if self.scope.is_some() || self.element.is_some() {
+        if self.active().is_some() || self.element.is_some() {
             names.push("show_layers");
         }
         if self.deck().is_some() {
@@ -493,6 +521,14 @@ impl ConstruirTools {
         Ok(())
     }
 
+    fn use_design(&self, input: &Value) -> Result<Value, ToolError> {
+        let named = input["designId"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let design = self.info()?.pick(named)?;
+        Ok(json!({ "designId": design.id, "title": design.title, "kind": design.kind }))
+    }
+
     /// One of the design tools of this turn; `None` for a name that is not one.
     pub(super) async fn design_tool(
         &self,
@@ -500,6 +536,7 @@ impl ConstruirTools {
         input: &Value,
     ) -> Option<Result<Value, ToolError>> {
         Some(match name {
+            "use_design" => self.use_design(input),
             "list_design_comments" => self.list_design_comments().await,
             "propose_send_comments" => self.propose_send_comments(input).await,
             "show_design_version" => self.show_design_version(input).await,

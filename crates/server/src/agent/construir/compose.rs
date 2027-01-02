@@ -69,7 +69,7 @@ fn scope_line(scope: &DesignScope) -> String {
         Some(design) => format!(
             "The active design is {design}: its shared styles can be changed with set_design_tokens."
         ),
-        None => "There are several designs and none is active: to change their styles, ask the person to select the design on the canvas. Do not guess which.".to_owned(),
+        None => "There are several designs and none is marked. To work on the one the person names, call use_design with its designId and then the design tools; do not ask them to select it. If what they said does not single one out, ask which by title. Do not guess.".to_owned(),
     }
 }
 

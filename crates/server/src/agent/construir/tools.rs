@@ -724,7 +724,7 @@ impl Tools for ConstruirTools {
         if self.scope.design.talks_only() || (of_designs && !self.scope.design.applies(name)) {
             return Err(refused(
                 "not_available_now",
-                "this tool does not work in this turn: it has no design of this conversation, or no screen or element the person selected, for it to work on",
+                "this tool does not work in this turn: it has no design of this conversation, or no screen or element the person selected, for it to work on. With several designs and none marked, call use_design first",
             ));
         }
         let schema = &spec.definition.parameters;

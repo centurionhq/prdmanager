@@ -74,7 +74,7 @@ fn layers(document: &Document, node: usize, depth: usize, found: &mut Vec<Value>
 impl ConstruirTools {
     fn active(&self) -> Result<Uuid, ToolError> {
         self.info()?
-            .scope
+            .active()
             .ok_or_else(|| refused("no_design", "there is no design to work on in this turn"))
     }
 
@@ -332,7 +332,7 @@ impl ConstruirTools {
 
     pub(super) async fn show_layers(&self, input: &Value) -> Result<Value, ToolError> {
         let info = self.info()?;
-        let (design, screen) = match (info.scope, &info.element) {
+        let (design, screen) = match (info.active(), &info.element) {
             (Some(design), _) => (design, "index.html"),
             (None, Some(element)) => (element.design, element.path.as_str()),
             (None, None) => {

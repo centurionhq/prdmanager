@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     super::tools::{cut, failed, ConstruirTools},
-    refused,
+    refused, Info,
 };
 use crate::{
     agent::store,
@@ -193,7 +193,7 @@ impl ConstruirTools {
         let wanted = input["designId"]
             .as_str()
             .and_then(|id| Uuid::parse_str(id).ok())
-            .or_else(|| self.info().ok().and_then(|info| info.scope));
+            .or_else(|| self.info().ok().and_then(Info::active));
         let found = match wanted {
             Some(id) => written.iter().find(|design| design.id == id),
             None => written.first().filter(|_| written.len() == 1),
