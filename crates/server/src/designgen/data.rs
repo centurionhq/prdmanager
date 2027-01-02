@@ -159,8 +159,8 @@ pub(crate) async fn files_of(
     Ok(found)
 }
 
-/// The version of `path` that a job may write anew: it wrote it, and nobody else changed it since its
-/// first write.
+/// The version of `path` that a job may write anew: it created it, and nobody else changed it since. A
+/// screen that was there before is not the job's for having patched it, its menu among other things.
 pub(crate) async fn own_version(
     pool: &PgPool,
     org: &str,
@@ -186,18 +186,19 @@ pub(crate) async fn own_version(
 
 /// Of the revisions in order, whether each is the job's and the version the file had in it.
 fn owned(history: &[(bool, Option<i32>)]) -> Option<i32> {
-    let (mut before, mut wrote) = (None, false);
+    let (mut before, mut existed, mut created) = (None, false, false);
     for &(ours, version) in history {
         if version != before {
             if ours {
-                wrote = true;
-            } else if wrote {
+                created |= !existed;
+            } else if created {
                 return None;
             }
         }
+        existed |= version.is_some();
         before = version;
     }
-    before.filter(|_| wrote)
+    before.filter(|_| created)
 }
 
 pub(crate) fn borrowed(files: &BTreeMap<String, String>) -> Vec<(&str, &str)> {
@@ -212,9 +213,9 @@ mod tests {
     use super::owned;
 
     #[test]
-    fn a_job_owns_what_it_wrote_until_someone_else_changes_it() {
+    fn a_job_owns_what_it_created_until_someone_else_changes_it() {
         assert_eq!(
-            owned(&[(false, Some(1)), (true, Some(2)), (false, Some(2))]),
+            owned(&[(true, Some(1)), (true, Some(2)), (false, Some(2))]),
             Some(2)
         );
         // A person's edit is not the job's again because the job patched on top of it.
@@ -222,7 +223,13 @@ mod tests {
             owned(&[(true, Some(1)), (false, Some(2)), (true, Some(3))]),
             None
         );
-        assert_eq!(owned(&[(false, Some(1)), (true, None)]), None);
+        // What was there before the job stays so: a patch of its menu, or even writing it again
+        // after taking it out, creates nothing.
+        assert_eq!(owned(&[(false, Some(1)), (true, Some(2))]), None);
+        assert_eq!(
+            owned(&[(false, Some(1)), (true, None), (true, Some(2))]),
+            None
+        );
         assert_eq!(owned(&[(false, Some(1))]), None);
     }
 }

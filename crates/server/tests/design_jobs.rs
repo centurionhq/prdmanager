@@ -996,3 +996,58 @@ async fn a_correction_is_not_lost_to_a_refused_write() {
     let saved = file(&pool, job.design_id).await.unwrap();
     assert!(saved.contains("atrasados"), "{saved}");
 }
+
+/// A screen that was there before the job is not the job's for having got its new menu entry: a
+/// correction does not write it anew.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_patched_menu_does_not_make_a_screen_the_jobs() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let plans_menu = |entries: &[&str], screen: &str| {
+        let menu: Vec<Value> = entries
+            .iter()
+            .map(|path| json!({ "label": path, "path": path }))
+            .collect();
+        calls(
+            "save_design_plan",
+            &json!({
+                "skill": "dashboard", "menu": menu,
+                "screens": [{ "path": screen, "title": screen, "content": "La lista" }],
+            }),
+        )
+    };
+    let framed = PAGE.replace("<main>", "<!-- cn:menu --><main>");
+    let first = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let llm = scripted(vec![
+        plans_menu(&["index.html"], "index.html"),
+        creates(&framed),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, first.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+
+    let job = again(&queue, first.design_id).await;
+    let low_craft = r#"{"scores":{"hierarchy":8,"accessibility":8,"brand":8,"copy":8,"craft":3},"findings":[]}"#;
+    let llm = scripted(vec![
+        plans_menu(&["index.html", "detail.html"], "detail.html"),
+        calls(
+            "create_design_file",
+            &json!({ "path": "detail.html", "content": framed }),
+        ),
+        says("done"),
+        says(low_craft),
+        creates(&PAGE.replace("abiertos", "atrasados")),
+        says("done"),
+        says("done"),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let asked = llm.asked.lock().unwrap().clone();
+    assert!(asked[5].contains("file_exists"), "{}", asked[5]);
+    let saved = file(&pool, first.design_id).await.unwrap();
+    // The menu got its entry, and the rest is as it was.
+    assert!(saved.contains("detail.html"), "{saved}");
+    assert!(!saved.contains("atrasados"), "{saved}");
+}
