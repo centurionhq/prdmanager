@@ -47,7 +47,7 @@ describe('localized routes', () => {
 
   it('follows a language switch on the same screen and keeps the navigation marked', async () => {
     const { url } = mount('/o/acme/p/web/ajustes/general');
-    await screen.findByRole('group', { name: 'Proyecto' });
+    await screen.findByRole('group', { name: 'Nombre del proyecto' });
     expect(currentLinks().map((link) => link.textContent)).toEqual(expect.arrayContaining(['General', 'Ajustes']));
 
     act(() => setLocale('en'));

@@ -1,18 +1,18 @@
 /**
- * `/o/:orgSlug/p/:projectSlug/ajustes/general` (SDD-013 §"Shell y router", SDD-090 WO-702): the project's
- * configuration in the seven groups `AjustesGeneral.dc.html` draws (WO-701). Identity (group 1) and what another
- * process decides (group 7: grandfathered documents, GitHub linkage, hash algorithm) are read-only; the branch,
- * the folders per document kind, the ignore patterns, the git rules and the triage thresholds are edited here.
+ * `/o/:orgSlug/p/:projectSlug/ajustes/general` (SDD-013 §"Shell y router", SDD-189, WO-1404): the project's
+ * identity (read-only), «Repositorio y commits», one triage choice and a folded «Avanzado» with the folders per
+ * document kind, the ignore patterns and the four triage numbers. What another process decides (grandfathered
+ * documents, GitHub ids, hash algorithm) is not shown; GitHub appears only as connected or not.
  *
  * The form's rules live in `lib/project-settings-form.ts` and mirror `projectSettingsSchema`. The PATCH is a total
  * replacement (`updateProjectSettings`, SDD-006 / WO-107), so the request always carries the COMPLETE settings
- * object -- including the fields this screen only shows. Validation runs on submit, not on every key, so a project
- * without folders never opens the screen full of red. The project name is read-only: no endpoint renames a project.
+ * object -- including the fields this screen does not show. Validation runs on submit, not on every key, so a
+ * project without folders never opens the screen full of red.
  */
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { updateProjectSettings } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { Button, CheckboxField, Panel, ReadOnlyField, SectionHeader, SettingsSection, TextField } from '../components/index.js';
+import { Button, CheckboxField, OptionPlates, Panel, ReadOnlyField, SectionHeader, SettingsSection, TextField } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import {
@@ -22,6 +22,7 @@ import {
   validateForm,
   type ProjectSettingsForm,
 } from '../lib/project-settings-form.js';
+import { applyPreset, presetOf, TRIAGE_PRESETS, type TriagePreset } from '../lib/triage-preset.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import styles from './AjustesGeneral.module.css';
 import { ajustesMessages } from './ajustes.messages.js';
@@ -34,6 +35,7 @@ export function AjustesGeneral(): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   useDocumentTitle(t.documentTitle);
 
   const errors = attempted ? validateForm(form) : {};
@@ -47,7 +49,10 @@ export function AjustesGeneral(): ReactElement {
     setError(null);
     setSaved(false);
     setAttempted(true);
-    if (Object.keys(validateForm(form)).length > 0) return;
+    const invalid = Object.keys(validateForm(form));
+    // An error inside the folded block would be a save that silently does nothing.
+    if (invalid.some((field) => field.startsWith('folders.') || field.startsWith('triage.'))) setAdvancedOpen(true);
+    if (invalid.length > 0) return;
 
     setSubmitting(true);
     try {
@@ -61,86 +66,126 @@ export function AjustesGeneral(): ReactElement {
     }
   }
 
-  const grandfathered = form.grandfathered.map((doc) => doc.id).join(', ');
+  const preset = presetOf(form.triage);
 
   return (
-    <div className={styles.screen}>
-      <SectionHeader title={t.title} subtitle={t.subtitle} />
+    <form className={styles.screen} onSubmit={handleSubmit} noValidate>
+      <SectionHeader
+        title={t.title}
+        subtitle={t.subtitle}
+        actions={
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {t.save}
+          </Button>
+        }
+      />
+      <FormError message={error} />
+      {saved ? (
+        <p role="status" className={styles.saved}>
+          {t.saved}
+        </p>
+      ) : null}
 
       <Panel>
-        <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          <SettingsSection title={t.identityTitle} description={t.identityDescription}>
-            <ReadOnlyField label={t.project} value={project.name} />
-            <ReadOnlyField label={t.organization} value={currentOrg.name} />
-            <ReadOnlyField label={t.identifier} value={project.slug} mono hint={t.identifierHint(`${orgSlug}/${project.slug}`)} />
-          </SettingsSection>
+        <SettingsSection title={t.identityTitle} description={t.identityDescription}>
+          <ReadOnlyField label={t.project} value={project.name} hint={t.projectHint} />
+          <ReadOnlyField label={t.organization} value={currentOrg.name} hint={t.organizationHint} />
+          <ReadOnlyField label={t.identifier} value={project.slug} mono hint={t.identifierHint(`${orgSlug}/${project.slug}`)} />
+        </SettingsSection>
+      </Panel>
 
-          <SettingsSection title={t.branchTitle} description={t.branchDescription}>
-            <TextField
-              label={t.branch}
-              value={form.defaultBranch}
-              onChange={(defaultBranch) => patch({ defaultBranch })}
-              required
-              error={errors.defaultBranch}
-              hint={t.branchHint}
-            />
-          </SettingsSection>
+      <Panel>
+        <SettingsSection title={t.repositoryTitle} description={t.repositoryDescription}>
+          <ReadOnlyField
+            label={t.github}
+            value={form.githubRepository === '' ? t.notConnected : t.connected}
+            hint={t.githubHint}
+          />
+          <TextField
+            label={t.branch}
+            value={form.defaultBranch}
+            onChange={(defaultBranch) => patch({ defaultBranch })}
+            required
+            mono
+            error={errors.defaultBranch}
+            hint={t.branchHint}
+          />
+          <TextField
+            label={t.maxCommits}
+            value={form.git.maxCommits}
+            onChange={(maxCommits) => patch({ git: { ...form.git, maxCommits } })}
+            inputMode="numeric"
+            error={errors['git.maxCommits']}
+            hint={t.maxCommitsHint}
+          />
+          <TextField
+            label={t.since}
+            value={form.git.enforceRefsSince}
+            onChange={(enforceRefsSince) => patch({ git: { ...form.git, enforceRefsSince } })}
+            mono
+            error={errors['git.enforceRefsSince']}
+            hint={t.sinceHint}
+          />
+          <CheckboxField
+            label={t.enforce}
+            hint={t.enforceHint}
+            checked={form.git.enforceRefs}
+            onChange={(enforceRefs) => patch({ git: { ...form.git, enforceRefs } })}
+          />
+        </SettingsSection>
+      </Panel>
 
-          <SettingsSection
-            title={t.foldersTitle}
-            description={t.foldersDescription}
-          >
-            <div className={styles.grid}>
-              {FOLDER_FIELDS.map(({ kind, label }) => (
-                <TextField
-                  key={kind}
-                  label={label}
-                  value={form.folders[kind]}
-                  onChange={(value) => patch({ folders: { ...form.folders, [kind]: value } })}
-                  mono
-                  error={errors[`folders.${kind}`]}
-                />
-              ))}
-            </div>
-          </SettingsSection>
+      <Panel>
+        <SettingsSection title={t.triageTitle} description={t.triageDescription}>
+          <OptionPlates
+            label={t.triageGroup}
+            layout="stack"
+            marker
+            value={preset}
+            options={TRIAGE_PRESETS.map((value) => ({ value, ...t.presets[value] }))}
+            onChange={(value) => patch({ triage: applyPreset(form.triage, value as TriagePreset) })}
+          />
+          {preset === null ? <p className={styles.note}>{t.customTriage}</p> : null}
+        </SettingsSection>
+      </Panel>
 
-          <SettingsSection title={t.ignoredTitle} description={t.ignoredDescription}>
-            <TextField
-              label={t.patterns}
-              value={form.ignore}
-              onChange={(ignore) => patch({ ignore })}
-              multiline
-              rows={4}
-              mono
-              hint={t.patternsHint}
-            />
-          </SettingsSection>
+      <details className={styles.advanced} open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+        <summary className={styles.summary}>
+          <span className={styles.summaryTitle}>{t.advancedTitle}</span>
+          <span className={styles.summaryText}>{t.advancedDescription}</span>
+        </summary>
+        <div className={styles.advancedBody}>
+  <SettingsSection
+              title={t.foldersTitle}
+              description={t.foldersDescription}
+            >
+              <div className={styles.grid}>
+                {FOLDER_FIELDS.map(({ kind, label }) => (
+                  <TextField
+                    key={kind}
+                    label={label}
+                    value={form.folders[kind]}
+                    onChange={(value) => patch({ folders: { ...form.folders, [kind]: value } })}
+                    mono
+                    error={errors[`folders.${kind}`]}
+                  />
+                ))}
+              </div>
+            </SettingsSection>
 
-          <SettingsSection title={t.gitTitle} description={t.gitDescription}>
-            <TextField
-              label={t.maxCommits}
-              value={form.git.maxCommits}
-              onChange={(maxCommits) => patch({ git: { ...form.git, maxCommits } })}
-              inputMode="numeric"
-              error={errors['git.maxCommits']}
-              hint={t.maxCommitsHint}
-            />
-            <TextField
-              label={t.since}
-              value={form.git.enforceRefsSince}
-              onChange={(enforceRefsSince) => patch({ git: { ...form.git, enforceRefsSince } })}
-              mono
-              error={errors['git.enforceRefsSince']}
-              hint={t.sinceHint}
-            />
-            <CheckboxField
-              label={t.enforce}
-              checked={form.git.enforceRefs}
-              onChange={(enforceRefs) => patch({ git: { ...form.git, enforceRefs } })}
-            />
-          </SettingsSection>
+  <SettingsSection title={t.ignoredTitle} description={t.ignoredDescription}>
+              <TextField
+                label={t.patterns}
+                value={form.ignore}
+                onChange={(ignore) => patch({ ignore })}
+                multiline
+                rows={4}
+                mono
+                hint={t.patternsHint}
+              />
+            </SettingsSection>
 
-          <SettingsSection title={t.triageTitle} description={t.triageDescription}>
+          <SettingsSection title={t.numbersTitle} description={t.numbersDescription}>
             <div className={styles.grid}>
               <TextField
                 label={t.minScore}
@@ -176,60 +221,8 @@ export function AjustesGeneral(): ReactElement {
               />
             </div>
           </SettingsSection>
-
-          <SettingsSection
-            title={t.otherTitle}
-            description={t.otherDescription}
-          >
-            <ReadOnlyField
-              label={t.grandfathered}
-              value={grandfathered === '' ? t.none : grandfathered}
-              mono={grandfathered !== ''}
-              note={t.notEditable}
-              hint={t.grandfatheredHint}
-            />
-            <ReadOnlyField
-              label={t.repository}
-              value={form.githubRepository === '' ? t.notLinked : form.githubRepository}
-              mono
-              note={t.notEditable}
-              hint={t.repositoryHint}
-            />
-            <div className={styles.grid}>
-              <ReadOnlyField
-                label={t.repositoryId}
-                value={form.githubRepositoryId === '' ? t.notLinked : form.githubRepositoryId}
-                mono
-                hint={t.linkHint}
-              />
-              <ReadOnlyField
-                label={t.ownerId}
-                value={form.githubOwnerId === '' ? t.notLinked : form.githubOwnerId}
-                mono
-                hint={t.linkHint}
-              />
-            </div>
-            <ReadOnlyField
-              label={t.hashVersion}
-              value={form.hashAlgoVersion}
-              mono
-              hint={t.hashHint}
-            />
-          </SettingsSection>
-
-          <FormError message={error} />
-          <div className={styles.actions}>
-            {saved ? (
-              <p role="status" className={styles.saved}>
-                {t.saved}
-              </p>
-            ) : null}
-            <Button type="submit" variant="primary" disabled={submitting}>
-              {t.save}
-            </Button>
-          </div>
-        </form>
-      </Panel>
-    </div>
+        </div>
+      </details>
+    </form>
   );
 }
