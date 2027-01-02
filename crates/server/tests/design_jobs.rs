@@ -10,10 +10,10 @@ use std::{
     time::Duration,
 };
 
-use prdm_agent::{ChatRequest, Llm, LlmEvent, LlmFinish, Signal, ToolCall, Usage};
+use prdm_agent::{ChatRequest, Llm, LlmEvent, LlmFinish, ReasoningEffort, Signal, ToolCall, Usage};
 use prdm_server::{
     design::{DesignStore, NativeScreens, NewDesign},
-    designgen::{handler, Critique, Options},
+    designgen::{handler, Critique, Options, Phases},
     jobs::{Job, Lane, LaneOwner, Limit, NewJob, Queue, Runner, RunnerOptions},
     quotas,
 };
@@ -34,6 +34,7 @@ INSERT INTO projects (id, org_id, slug, name, graph_project_id) VALUES
 struct Scripted {
     answers: Mutex<VecDeque<Vec<LlmEvent>>>,
     asked: Mutex<Vec<String>>,
+    efforts: Mutex<Vec<Option<ReasoningEffort>>>,
 }
 
 impl Llm for Scripted {
@@ -43,6 +44,7 @@ impl Llm for Scripted {
         signal: &Signal,
         emit: &mut (dyn FnMut(LlmEvent) + Send),
     ) {
+        self.efforts.lock().unwrap().push(request.reasoning_effort);
         self.asked
             .lock()
             .unwrap()
@@ -145,6 +147,7 @@ async fn run(
             max_rounds: 2,
             max_tokens: 200_000,
         }),
+        phases: Phases::default(),
         retry_delay: Duration::from_millis(1),
     };
     let owner = LaneOwner::acquire(pool, Lane::Design)
@@ -268,6 +271,27 @@ async fn the_life_of_design_jobs() {
         .await
         .unwrap()
         .ends_with("</html>"));
+
+    // Cut twice in a row: the job ends with the reason, and nothing is asked a third time.
+    let cut = || {
+        answer(
+            LlmEvent::Reasoning {
+                chars: 1,
+                text: "…".into(),
+            },
+            LlmFinish::Length,
+        )
+    };
+    let short = queued(&queue, json!({ "brief": "Too long" })).await;
+    let llm = scripted(vec![cut(), cut()]);
+    let (status, events) = run(&pool, &queue, short.id, &llm, None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(short.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("output_cut_twice"));
+    assert_eq!(
+        *llm.efforts.lock().unwrap(),
+        [Some(ReasoningEffort::Low), Some(ReasoningEffort::None)]
+    );
 
     // A comment sent with the request is resolved when the designer says so.
     let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));

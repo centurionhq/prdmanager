@@ -13,8 +13,6 @@ const DIMENSIONS: [&str; 5] = ["hierarchy", "accessibility", "brand", "copy", "c
 const PASSING_SCORE: f64 = 7.0;
 const MAX_FINDINGS: usize = 20;
 const MAX_PROBLEM_CHARS: usize = 500;
-/// A reasoning model thinks inside its answer's cap: less than this and the verdict is cut off.
-pub(crate) const MAX_VERDICT_TOKENS: u64 = 16_000;
 /// Each picture is paid for in every scoring.
 const MAX_SCREENS: usize = 3;
 

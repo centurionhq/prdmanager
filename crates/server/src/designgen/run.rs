@@ -6,8 +6,8 @@ use std::{
 use prdm_agent::{
     fence_untrusted,
     history::{seal_replayed_history, ResendStep},
-    run_agent_loop, run_sub_turn, Checkpoint, Event, Limits, Llm, LoopInput, Message, Meter,
-    Signal, SubTurn, SubTurnFinish, WrapUp, SUB_TURN_DEFAULT_COMPLETION_TOKENS,
+    run_agent_loop, run_sub_turn, CallOptions, Checkpoint, Event, FinishReason, Limits, Llm,
+    LoopInput, Message, Meter, Signal, SubTurn, SubTurnFinish, WrapUp,
 };
 use prdm_design_html::{
     contrast::check_contrast,
@@ -21,8 +21,8 @@ use tokio::sync::{mpsc, watch};
 use super::{
     data::{self, borrowed},
     job::{
-        failure, internal, Critique, Request, CHECKPOINT, CLOSING_OVERRUN, FINAL_ANSWER_HEADROOM,
-        MAX_COMPLETION_TOKENS, MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, MIN_REVISION,
+        failure, internal, Critique, PassOptions, Request, CHECKPOINT, CLOSING_OVERRUN,
+        FINAL_ANSWER_HEADROOM, MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, MIN_REVISION,
         PINNED, REPLAYED, RESUMED_NOTE, STEPS, WRAP_UP_BELOW, WRAP_UP_NOTE,
     },
     model::{resendable, NoTools, Progress, Recorded, Store},
@@ -47,6 +47,10 @@ pub(super) struct Run<L> {
     /// How many messages after the pinned ones are stored.
     pub(super) saved: AtomicUsize,
     pub(super) progress: Progress,
+    /// The step the job is in, said with each call and in the log.
+    pub(super) phase: &'static str,
+    /// How many corrections the current pass is: 0 for the first.
+    pub(super) attempt: u32,
     /// Why the runner told the job to stop.
     pub(super) cause: watch::Receiver<Option<jobs::Abort>>,
     /// Fired when the job has to stop.
@@ -69,6 +73,24 @@ impl Outcome {
             failure,
             findings,
         }
+    }
+}
+
+/// How one pass over the design ended.
+struct Turn {
+    charged: u64,
+    /// The model failed.
+    failed: bool,
+    finish: FinishReason,
+}
+
+/// The cause of a pass that stopped short of its own end.
+fn stopped_short(finish: FinishReason) -> Option<&'static str> {
+    match finish {
+        FinishReason::TruncatedTwice => Some("output_cut_twice"),
+        FinishReason::Truncated => Some("output_cut"),
+        FinishReason::MaxIterations => Some("max_iterations"),
+        _ => None,
     }
 }
 
@@ -212,7 +234,14 @@ impl<L: Llm> Run<L> {
     }
 
     /// One pass of the model over the design, until it stops calling tools or the model fails.
-    async fn pass(&mut self, max_tokens: u64) -> (u64, Vec<Message>, bool) {
+    async fn pass(&mut self, max_tokens: u64) -> (Turn, Vec<Message>) {
+        let phases = self.llm.shared.options.phases;
+        let effort = phases.write;
+        let hooks = PassOptions(CallOptions {
+            phase: Some(self.phase),
+            reasoning_effort: Some(effort),
+            max_tokens: Some(phases.max_output),
+        });
         let base: Vec<Message> = self.messages[PINNED..].to_vec();
         let store = Store {
             queue: &self.queue,
@@ -223,14 +252,14 @@ impl<L: Llm> Run<L> {
         let input = LoopInput {
             llm: &self.llm,
             tools: &self.tools,
-            hooks: &(),
+            hooks: &hooks,
             checkpoint: &store,
             messages: self.messages.clone(),
             model: Some(self.llm.shared.options.model.clone()),
             limits: Limits {
                 max_iterations: MAX_ITERATIONS,
                 max_tokens_per_turn: max_tokens,
-                max_completion_tokens: MAX_COMPLETION_TOKENS,
+                max_completion_tokens: phases.max_output,
                 max_continuations: MAX_CONTINUATIONS,
                 // The rules, the turn context and the brief: nothing else says what is being made.
                 pinned_messages: PINNED,
@@ -244,7 +273,7 @@ impl<L: Llm> Run<L> {
                 }),
                 ..Limits::default()
             },
-            reasoning_effort: None,
+            reasoning_effort: Some(effort),
             signal: self.loop_signal.clone(),
             side: Meter::default(),
         };
@@ -278,16 +307,22 @@ impl<L: Llm> Run<L> {
             failed
         };
         let (result, failed) = tokio::join!(looping, reading);
-        (result.charged_tokens, result.new_messages, failed)
+        let turn = Turn {
+            charged: result.charged_tokens,
+            failed,
+            finish: result.finish_reason,
+        };
+        (turn, result.new_messages)
     }
 
     /// A pass, and once more if the model failed: what it had confirmed stays in the conversation.
-    async fn designer_turn(&mut self, max_tokens: u64) -> (u64, bool) {
+    async fn designer_turn(&mut self, max_tokens: u64) -> Turn {
         let mut charged = 0;
         let mut attempt = 0;
         loop {
-            let (spent, new_messages, failed) = self.pass(max_tokens.saturating_sub(charged)).await;
-            charged += spent;
+            let (mut turn, new_messages) = self.pass(max_tokens.saturating_sub(charged)).await;
+            charged += turn.charged;
+            turn.charged = charged;
             self.messages.extend(resendable(&new_messages));
             Store {
                 queue: &self.queue,
@@ -299,14 +334,16 @@ impl<L: Llm> Run<L> {
             .await;
             let over = attempt > 0
                 || self.loop_signal.aborted()
-                || self.llm.refused.load(Ordering::Relaxed);
-            if !failed || over {
-                return (charged, failed);
+                || self.llm.refused.load(Ordering::Relaxed)
+                // The answers were cut twice in a row: asking again would only be paid for.
+                || turn.finish == FinishReason::TruncatedTwice;
+            if !turn.failed || over {
+                return turn;
             }
             attempt += 1;
             tokio::select! {
                 () = tokio::time::sleep(self.llm.shared.options.retry_delay) => {}
-                () = self.signal.fired() => return (charged, true),
+                () = self.signal.fired() => return Turn { failed: true, ..turn },
             }
         }
     }
@@ -330,12 +367,20 @@ impl<L: Llm> Run<L> {
         let mut spent = 0;
         let mut correction = 0;
         loop {
-            let (charged, failed) = self.designer_turn(budget.saturating_sub(spent)).await;
+            self.attempt = correction;
+            let Turn {
+                charged,
+                failed,
+                finish,
+            } = self.designer_turn(budget.saturating_sub(spent)).await;
             spent += charged;
             let done = |failure, findings| Ok(Outcome::new(spent, failure, findings));
             // The runner settles a cancelled or stopped job by itself.
             if self.signal.aborted() {
                 return done(None, Vec::new());
+            }
+            if finish == FinishReason::TruncatedTwice {
+                return done(Some(failure("output_cut_twice")), Vec::new());
             }
             // A pass the lock refusals cut short is judged by what it left.
             if failed && !self.loop_signal.aborted() {
@@ -349,6 +394,13 @@ impl<L: Llm> Run<L> {
             // Nothing was written because what was asked is locked: asking again changes nothing.
             if checked.unchanged && !self.tools.memory().refused.is_empty() {
                 return done(Some(failure("element_locked")), Vec::new());
+            }
+            // A pass that hit a limit is not asked to correct: what it left is judged as it is.
+            if let Some(cause) = stopped_short(finish) {
+                if !checked.issues.is_empty() || checked.unchanged {
+                    return done(Some(failure(cause)), Vec::new());
+                }
+                return done(None, checked.findings);
             }
             let out = budget.saturating_sub(spent) < FINAL_ANSWER_HEADROOM;
             if correction >= MAX_CORRECTIONS || out || self.loop_signal.aborted() {
@@ -425,6 +477,7 @@ impl<L: Llm> Run<L> {
         };
         let drawn = shots.len();
         let mut spent = 0;
+        let phases = self.llm.shared.options.phases;
         loop {
             let shown = shots.len();
             let input = SubTurn {
@@ -433,8 +486,9 @@ impl<L: Llm> Run<L> {
                 images: shots.drain(..).map(|shot| shot.image).collect(),
                 max_tokens: max_tokens.saturating_sub(spent),
                 max_iterations: 1,
-                max_completion_tokens: review::MAX_VERDICT_TOKENS
-                    .max(SUB_TURN_DEFAULT_COMPLETION_TOKENS),
+                max_completion_tokens: phases.max_output,
+                reasoning_effort: Some(phases.critique),
+                phase: Some("critique"),
             };
             let turn = run_sub_turn(&self.llm, &NoTools, input, &self.signal)
                 .await
@@ -482,6 +536,7 @@ impl<L: Llm> Run<L> {
         Ok(kept.then(|| versions[best].1.clone()))
     }
 
+    #[allow(clippy::too_many_lines)] // one review, its rounds in order
     /// Scores a design that can already be delivered and has the designer fix what was found (R4.7).
     /// Whatever fails here, the design stays as it last could be delivered.
     async fn critique(
@@ -502,6 +557,7 @@ impl<L: Llm> Run<L> {
         let mut rounds: Vec<review::Round> = Vec::new();
         let mut screens = 0;
         self.report(3, "Revisando el diseño").await;
+        self.phase = "critique";
         let stopped_by = loop {
             if rounds.len() >= config.max_rounds {
                 break "max_rounds";
@@ -522,6 +578,8 @@ impl<L: Llm> Run<L> {
                 SubTurnFinish::TokenBudgetExceeded => break "max_tokens",
                 SubTurnFinish::Aborted => break "aborted",
                 SubTurnFinish::Error => break "error",
+                // The design stays as it was delivered.
+                SubTurnFinish::TruncatedTwice => break "output_cut_twice",
                 _ => {}
             }
             let Some(verdict) = review::parse_verdict(&turn.text) else {
@@ -556,14 +614,18 @@ impl<L: Llm> Run<L> {
             self.emit(&json!({ "type": "progress", "step": STEPS, "total": STEPS, "label": "Corrigiendo lo observado" }))
                 .await?;
             self.messages.push(Message::user(told));
+            self.phase = "patch";
             let outcome = self.generate(false, deliverable, budget).await?;
             revisions_spent += outcome.charged;
             charged += outcome.charged;
             if self.signal.aborted() {
                 break "no_revision";
             }
-            if outcome.failure.is_some() {
+            if let Some(failed) = &outcome.failure {
                 self.put_back(deliverable, &mut restored).await;
+                if failed.code == "output_cut_twice" {
+                    break "output_cut_twice";
+                }
                 break "no_revision";
             }
             let revision = self.revision().await?;

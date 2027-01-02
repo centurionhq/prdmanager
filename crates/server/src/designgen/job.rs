@@ -13,7 +13,9 @@ use std::{
 };
 
 use futures_util::future::BoxFuture;
-use prdm_agent::{fence_untrusted, Abort, AbortReason, Llm, Message, Signal};
+use prdm_agent::{
+    fence_untrusted, Abort, AbortReason, CallOptions, Hooks, Llm, Message, ReasoningEffort, Signal,
+};
 use prdm_design_html::anchors::{Anchor, Reader};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -37,8 +39,6 @@ use crate::{
 
 /// Skill, files and corrections take far more steps than a chat turn.
 pub(super) const MAX_ITERATIONS: u32 = 30;
-/// A screen is written in parts; thinking comes out of the same cap.
-pub(super) const MAX_COMPLETION_TOKENS: u64 = 16_000;
 pub(super) const MAX_CONTINUATIONS: u32 = 4;
 pub(super) const STEPS: u32 = 3;
 /// How many times a design that cannot be delivered, or has P0 findings, goes back.
@@ -86,6 +86,39 @@ pub struct Critique {
     pub max_tokens: u64,
 }
 
+/// How hard the model thinks at each step, and how much it may answer.
+#[derive(Debug, Clone, Copy)]
+pub struct Phases {
+    /// `PRDM_DESIGN_EFFORT_PLAN`.
+    pub plan: ReasoningEffort,
+    /// `PRDM_DESIGN_EFFORT_WRITE`: screens, patches and corrections.
+    pub write: ReasoningEffort,
+    /// `PRDM_DESIGN_EFFORT_CRITIQUE`.
+    pub critique: ReasoningEffort,
+    /// `PRDM_DESIGN_MAX_OUTPUT_TOKENS`: thinking comes out of the same cap.
+    pub max_output: u64,
+}
+
+impl Default for Phases {
+    fn default() -> Self {
+        Self {
+            plan: ReasoningEffort::High,
+            write: ReasoningEffort::Low,
+            critique: ReasoningEffort::Low,
+            max_output: 48_000,
+        }
+    }
+}
+
+/// The options of every call of one pass of the loop.
+pub(super) struct PassOptions(pub(super) CallOptions);
+
+impl Hooks for PassOptions {
+    fn call_options(&self, _: u32) -> CallOptions {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Options {
     pub model: String,
@@ -95,6 +128,7 @@ pub struct Options {
     /// `PRDM_AGENT_DESIGN_RESERVATION_TOKENS`.
     pub reservation: i64,
     pub critique: Option<Critique>,
+    pub phases: Phases,
     /// A model call that fails is tried once more after this.
     pub retry_delay: Duration,
 }
@@ -442,6 +476,8 @@ async fn prepare<L: Llm>(
         job,
         saved: AtomicUsize::new(0),
         progress: Progress::default(),
+        phase: "write",
+        attempt: 0,
         cause,
         signal,
         loop_signal,
@@ -471,8 +507,26 @@ async fn generate_design<L: Llm + 'static>(
             }
         }
     });
-    let done = run_job(shared, job, cause, signal, loop_stop, loop_signal).await;
+    let (id, mut phase) = (job.id, "prepare");
+    let done = run_job(
+        shared,
+        job,
+        cause.clone(),
+        signal,
+        loop_stop,
+        loop_signal,
+        &mut phase,
+    )
+    .await;
     watcher.abort();
+    // Why it ended, so that nobody has to read the database to know.
+    let cause = match (*cause.borrow(), &done) {
+        (Some(jobs::Abort::Cancelled), _) => "cancelled".to_owned(),
+        (Some(_), _) => "stopped".to_owned(),
+        (None, Ok(())) => "done".to_owned(),
+        (None, Err(error)) => error.code.clone(),
+    };
+    tracing::info!(job = %id, phase, cause, "a design job ended");
     done
 }
 
@@ -498,6 +552,7 @@ async fn run_job<L: Llm>(
     signal: Signal,
     loop_stop: Abort,
     loop_signal: Signal,
+    phase: &mut &'static str,
 ) -> Result<(), JobError> {
     let (mut run, asked, base) =
         prepare(shared, job, cause, signal, loop_stop, loop_signal).await?;
@@ -519,6 +574,7 @@ async fn run_job<L: Llm>(
     .map_err(|_| failure("quota_exhausted"))?;
     let budget = u64::try_from(reserved).unwrap_or(0);
     let outcome = run.produce(&asked, base, budget).await;
+    *phase = run.phase;
     let mut breakdown = Breakdown::default();
     let count = |tokens: Option<u64>| i64::try_from(tokens.unwrap_or(0)).unwrap_or(i64::MAX);
     for usage in run

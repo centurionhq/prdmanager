@@ -13,8 +13,8 @@ pub(crate) use tools::code;
 
 use std::{sync::Arc, time::Duration};
 
-pub use job::{handler, Critique, Options};
-use prdm_agent::deepseek;
+pub use job::{handler, Critique, Options, Phases};
+use prdm_agent::{deepseek, ReasoningEffort};
 
 use crate::{
     jobs::{rust_lanes, Lane, LaneOwner, Runner, RunnerOptions, RUST_LANES_VAR},
@@ -33,6 +33,7 @@ pub(crate) struct Settings {
     reservation: i64,
     concurrency: i32,
     critique: Option<Critique>,
+    phases: Phases,
 }
 
 impl Settings {
@@ -82,6 +83,29 @@ impl Settings {
                 max_rounds: rounds.parse().unwrap_or(2),
                 max_tokens: u64::try_from(tokens).unwrap_or_default(),
             });
+        let effort = |name: &str, default: ReasoningEffort| {
+            Ok::<_, String>(
+                match one_of(name, &["default", "none", "low", "high", "max"], "default")?.as_str()
+                {
+                    "none" => ReasoningEffort::None,
+                    "low" => ReasoningEffort::Low,
+                    "high" => ReasoningEffort::High,
+                    "max" => ReasoningEffort::Max,
+                    _ => default,
+                },
+            )
+        };
+        let standard = Phases::default();
+        let max_output = positive(
+            "PRDM_DESIGN_MAX_OUTPUT_TOKENS",
+            i64::try_from(standard.max_output).unwrap_or(i64::MAX),
+        )?;
+        let phases = Phases {
+            plan: effort("PRDM_DESIGN_EFFORT_PLAN", standard.plan)?,
+            write: effort("PRDM_DESIGN_EFFORT_WRITE", standard.write)?,
+            critique: effort("PRDM_DESIGN_EFFORT_CRITIQUE", standard.critique)?,
+            max_output: u64::try_from(max_output).unwrap_or(standard.max_output),
+        };
         Ok(Some(Arc::new(Self {
             api_key,
             base_url: var("DEEPSEEK_BASE_URL"),
@@ -91,6 +115,7 @@ impl Settings {
             concurrency: i32::try_from(positive("PRDM_DESIGN_JOB_CONCURRENCY", 1)?)
                 .map_err(|_| "PRDM_DESIGN_JOB_CONCURRENCY must be a positive integer")?,
             critique,
+            phases,
         })))
     }
 }
@@ -120,6 +145,7 @@ pub(crate) async fn start(api: &crate::state::Settings) {
         quotas: settings.quotas,
         reservation: settings.reservation,
         critique: settings.critique,
+        phases: settings.phases,
         retry_delay: RETRY_DELAY,
     };
     let pool = AppState::new(api, false).pool().clone();
